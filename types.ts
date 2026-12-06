@@ -45,7 +45,7 @@ export interface EntryShare {
   amount: number;
 }
 
-/** One money event, always paid by me. `amount` is the full total in `currency`; `fxRate` converts it to HKD. */
+/** One money event. `amount` is the full total in `currency`; `fxRate` converts it to HKD. */
 export interface Entry {
   id: string;
   kind: EntryKind;
@@ -58,7 +58,7 @@ export interface Entry {
   accountId?: string;
   toAccountId?: string; // transfer only
   categoryId?: string;
-  friendId?: string; // settlement only
+  friendId?: string; // settlement or friend-paid expense
   subscriptionId?: string;
   requestId?: string;
   shares: EntryShare[]; // expense only

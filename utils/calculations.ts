@@ -77,7 +77,10 @@ export function accountDeltas(e: Entry): [string, number][] {
 
 /** Friend balance movements an entry causes: [friendId, signed delta in HKD (amount × fxRate, rounded per share)]. */
 export function friendDeltas(e: Entry): [string, number][] {
-  if (e.kind === 'expense') return e.shares.map((s) => [s.friendId, round2(s.amount * e.fxRate)]);
+  if (e.kind === 'expense') {
+    if (e.friendId) return [[e.friendId, -round2(e.amount * e.fxRate)]];
+    return e.shares.map((s) => [s.friendId, round2(s.amount * e.fxRate)]);
+  }
   if (e.kind === 'settlement' && e.friendId) return [[e.friendId, -round2(e.amount * e.fxRate)]];
   return [];
 }

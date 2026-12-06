@@ -54,6 +54,12 @@ describe('entryUi', () => {
     expect([theirs.amount, theirs.sign]).toEqual([40, '']);
     const repaid = entryView(e({ kind: 'settlement', friendId: 'f1', accountId: 'a1' }), lookups, 'f1');
     expect([repaid.sign, repaid.tone]).toEqual(['+', 'in']);
+    const paidByFriend = entryView(e({ kind: 'expense', friendId: 'f1', categoryId: 'c1', title: 'Lunch', amount: 120 }), lookups);
+    expect([paidByFriend.amount, paidByFriend.sign, paidByFriend.tone]).toEqual([120, '-', 'out']);
+    expect(paidByFriend.sub).toBe('Food · Paid by Alex Kim');
+    const paidByFriendInDetail = entryView(e({ kind: 'expense', friendId: 'f1', categoryId: 'c1', title: 'Lunch', amount: 120 }), lookups, 'f1');
+    expect([paidByFriendInDetail.amount, paidByFriendInDetail.sign, paidByFriendInDetail.tone]).toEqual([120, '-', 'muted']);
+    expect(paidByFriendInDetail.sub).toBe('Paid for you · off loan');
   });
 
   it('does not repeat the category in the subtitle when it is already the title', () => {

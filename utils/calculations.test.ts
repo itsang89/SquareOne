@@ -41,6 +41,22 @@ describe('friend balances', () => {
     expect(accountBalances([acct('bank')], entries).get('bank')).toBe(-300);
   });
 
+  it('expense paid by a friend deducts from their balance, counts as my expense, and leaves accounts untouched', () => {
+    const lunch = entry({ kind: 'expense', amount: 120, friendId: 'alex', categoryId: 'food' });
+    const entries = [dinner, lunch];
+    expect(friendBalance('alex', entries)).toBe(-20);
+    expect(myExpense(lunch)).toBe(120);
+    expect(accountBalances([acct('bank')], entries).get('bank')).toBe(-300);
+    expect(totalOwed(entries)).toBe(100);
+    expect(totalOwing(entries)).toBe(20);
+  });
+
+  it('friend-paid expense in foreign currency deducts amount * fxRate from balance', () => {
+    const usdLunch = entry({ kind: 'expense', amount: 10, currency: 'USD', fxRate: 7.8, friendId: 'alex', categoryId: 'food' });
+    expect(friendBalance('alex', [dinner, usdLunch])).toBe(22);
+    expect(myExpense(usdLunch)).toBe(78);
+  });
+
   it('totals owed and owing split by sign', () => {
     const entries = [dinner, entry({ kind: 'settlement', amount: 130, friendId: 'bob' })];
     expect(friendBalancesMap(entries).get('bob')).toBe(-30);

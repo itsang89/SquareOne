@@ -10,6 +10,7 @@ import { EntryRow } from '../components/EntryRow';
 import { EditFriendModal } from '../components/FriendDetail/EditFriendModal';
 import { useToast } from '../components/ToastContext';
 import { formatCurrency } from '../utils/formatters';
+import { round2 } from '../utils/calculations';
 import { matchesEntryQuery } from '../utils/search';
 
 export const FriendDetail: React.FC = () => {
@@ -36,10 +37,14 @@ export const FriendDetail: React.FC = () => {
     let lent = 0;
     let repaid = 0;
     for (const e of friendEntries) {
-      if (e.kind === 'settlement') repaid += e.amount;
-      else lent += e.shares.find((s) => s.friendId === friend?.id)?.amount ?? 0;
+      if (e.kind === 'settlement' || (e.kind === 'expense' && e.friendId === friend?.id)) {
+        repaid += round2(e.amount * e.fxRate);
+      } else {
+        const share = e.shares.find((s) => s.friendId === friend?.id)?.amount ?? 0;
+        lent += round2(share * e.fxRate);
+      }
     }
-    return { count: friendEntries.length, lent, repaid };
+    return { count: friendEntries.length, lent: round2(lent), repaid: round2(repaid) };
   }, [friendEntries, friend]);
 
   const filteredEntries = useMemo(() => {
@@ -132,7 +137,7 @@ export const FriendDetail: React.FC = () => {
             {[
               { label: 'Entries', value: String(friendStats.count) },
               { label: 'Lent', value: formatCurrency(friendStats.lent) },
-              { label: 'Repaid', value: formatCurrency(friendStats.repaid) },
+              { label: 'Repaid / Off', value: formatCurrency(friendStats.repaid) },
             ].map(({ label, value }) => (
               <div key={label} className="bg-neo-bg dark:bg-zinc-800 border-2 border-black p-2 text-center shadow-neo-sm">
                 <p className="text-[9px] font-black uppercase tracking-widest text-gray-600 dark:text-zinc-400 mb-0.5">{label}</p>
@@ -145,9 +150,14 @@ export const FriendDetail: React.FC = () => {
         <NeoButton fullWidth variant="primary" className="z-10" onClick={() => navigate('/add', { state: { kind: 'settlement', friendId: friend.id } })}>
             <HandCoins size={18} /> Settle up
         </NeoButton>
-        <NeoButton fullWidth variant="neutral" className="mt-4 z-10" onClick={() => navigate('/add', { state: { splitFriendId: friend.id } })}>
-          Split an expense
-        </NeoButton>
+        <div className="grid grid-cols-2 gap-3 w-full mt-3 z-10">
+          <NeoButton fullWidth variant="neutral" className="!px-2 text-xs" onClick={() => navigate('/add', { state: { splitFriendId: friend.id } })}>
+            Split expense
+          </NeoButton>
+          <NeoButton fullWidth variant="neutral" className="!px-2 text-xs !bg-neo-orange/20 dark:!bg-neo-orange/20" onClick={() => navigate('/add', { state: { kind: 'expense', paidByFriendId: friend.id } })}>
+            Paid for me
+          </NeoButton>
+        </div>
       </section>
 
       <main className="px-6 flex-1 overflow-y-auto">

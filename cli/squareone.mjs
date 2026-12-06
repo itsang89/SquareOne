@@ -104,6 +104,8 @@ EXAMPLES (plain English -> command)
     entries add --amount 1200 --title Dinner --category Food --account Bank --split Alex:500 --split Ben:300
   "Lunch 180, split with Alex"
     entries add --amount 180 --title Lunch --category Food --split-equal Alex
+  "Alex paid my 120 lunch (deduct from his loan)"
+    entries add --amount 120 --title Lunch --category Food --friend Alex
   "Salary 30000 into Bank"
     entries add --kind income --amount 30000 --title Salary --category Salary --account Bank
   "Moved 2000 from Bank to Octopus"

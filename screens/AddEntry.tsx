@@ -32,8 +32,8 @@ const KINDS: { kind: EntryKind; color: string }[] = [
   { kind: 'settlement', color: 'bg-neo-yellow' },
 ];
 
-/** Router state other screens can pass: open on a kind, settle a friend, or pre-split with one. */
-interface Preset { kind?: EntryKind; friendId?: string; splitFriendId?: string; templateId?: string }
+/** Router state other screens can pass: open on a kind, settle a friend, split with one, or log one paid by a friend. */
+interface Preset { kind?: EntryKind; friendId?: string; splitFriendId?: string; paidByFriendId?: string; templateId?: string }
 
 export const AddEntry: React.FC = () => {
   const { id } = useParams();
@@ -68,10 +68,15 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   const [amountAuto, setAmountAuto] = useState(!source); // true until the user types: lets picking a friend prefill
   const [showNumpad, setShowNumpad] = useState(!source && presetBalance <= 0);
   const [categoryId, setCategoryId] = useState(source?.categoryId);
+  const [paidByFriend, setPaidByFriend] = useState(
+    Boolean((source?.kind === 'expense' && source.friendId) || preset.paidByFriendId)
+  );
   // accountId: undefined = not chosen yet (use last used), null = explicitly none
-  const [accountId, setAccountId] = useState<string | null | undefined>(source ? source.accountId ?? null : undefined);
+  const [accountId, setAccountId] = useState<string | null | undefined>(
+    source ? source.accountId ?? null : preset.paidByFriendId ? null : undefined
+  );
   const [toAccountId, setToAccountId] = useState(source?.toAccountId);
-  const [friendId, setFriendId] = useState(source?.friendId ?? preset.friendId);
+  const [friendId, setFriendId] = useState(source?.friendId ?? preset.paidByFriendId ?? preset.friendId);
   // A form left open past midnight keeps its original "today".
   const [[today, yesterday]] = useState(() => [localDay(new Date().toISOString()), localDay(new Date(Date.now() - 864e5).toISOString())]);
   const [day, setDay] = useState(entry ? localDay(entry.occurredAt) : today);
@@ -89,12 +94,14 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   );
 
   const liveAccounts = accounts.filter((a) => !a.archived || a.id === source?.accountId || a.id === source?.toAccountId);
-  const fromId = accountId === undefined ? lastUsedAccountId(accounts, entries) : accountId ?? undefined;
+  const isFriendPaid = kind === 'expense' && paidByFriend;
+  const fromId = isFriendPaid ? undefined : accountId === undefined ? lastUsedAccountId(accounts, entries) : accountId ?? undefined;
   const account = accounts.find((a) => a.id === fromId);
   // Transfers only move money between accounts in the same currency.
   const sameCurrency = liveAccounts.filter((a) => a.id !== fromId && a.currency === account?.currency);
   const toId = toAccountId ?? sameCurrency[0]?.id;
   const currency = kind === 'settlement' && !account ? 'HKD'
+    : isFriendPaid ? (source?.kind === 'expense' && source.friendId ? source.currency : 'HKD')
     : source && source.accountId === fromId ? source.currency
     : account?.currency ?? 'HKD';
   const lastFx = latestFx(entries)[currency];
@@ -120,10 +127,11 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     return () => { current = false; };
   }, [currency, day, fxDraft, fxKey, savedFx]);
 
-  // When editing a repayment, add it back: the balance already includes it.
+  // When editing a repayment or friend-paid expense, add it back: the balance already includes it.
   const friend = friends.find((f) => f.id === friendId);
   const balance = (friend?.balance ?? 0)
-    + (entry?.kind === 'settlement' && entry.friendId === friendId ? offsetAmount(entry.amount, entry.fxRate) : 0);
+    + (entry && entry.friendId === friendId && (entry.kind === 'settlement' || entry.kind === 'expense')
+      ? offsetAmount(entry.amount, entry.fxRate) : 0);
   const fullOwed = settlementAmount(balance, fxRate);
   const residual = round2(balance - offsetAmount(fullOwed, fxRate));
   const amount = !offsetPending && kind === 'settlement' && amountAuto && friendId ? String(Math.max(0, fullOwed)) : amountText;
@@ -138,7 +146,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   }
 
   const each = splitEqual(total, shareIds.length);
-  const shares = splitOn && kind === 'expense'
+  const shares = splitOn && kind === 'expense' && !isFriendPaid
     ? shareIds.map((fid) => ({ friendId: fid, amount: mode === 'equal' ? each : round2(parseFloat(custom[fid]) || 0) })).filter((s) => s.amount > 0)
     : [];
   const owe = round2(shares.reduce((s, x) => s + x.amount, 0));
@@ -164,14 +172,14 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     : currency !== 'HKD' && !fxRate ? `Enter the ${currency} → HKD rate`
     : total <= 0 ? amountProblem
     : (kind === 'expense' || kind === 'income') && !entry && !category && !(source?.kind === kind && !source.categoryId) ? 'Pick a category'
-    : splitOn && kind === 'expense' && mode === 'custom' && shareIds.some((fid) => /^\s*[-−]/.test(custom[fid] ?? '')) ? 'Shares can\'t be negative'
-    : splitOn && kind === 'expense' && mode === 'custom' && shareIds.some((fid) => (custom[fid] ?? '').trim() !== '' && !/^\d+(\.\d{1,2})?$/.test(custom[fid].trim())) ? 'Check friends\' shares'
-    : kind === 'settlement' && !friendId ? 'Pick a friend'
+    : splitOn && kind === 'expense' && !isFriendPaid && mode === 'custom' && shareIds.some((fid) => /^\s*[-−]/.test(custom[fid] ?? '')) ? 'Shares can\'t be negative'
+    : splitOn && kind === 'expense' && !isFriendPaid && mode === 'custom' && shareIds.some((fid) => (custom[fid] ?? '').trim() !== '' && !/^\d+(\.\d{1,2})?$/.test(custom[fid].trim())) ? 'Check friends\' shares'
+    : (kind === 'settlement' || isFriendPaid) && !friendId ? 'Pick a friend'
     : kind === 'transfer' && (!fromId || !toId || fromId === toId) ? 'Pick two different accounts'
-    : (kind === 'income' || kind === 'transfer' || (kind === 'expense' && accountId !== null)) && !fromId ? 'Add an account in Wallet first'
+    : (kind === 'income' || kind === 'transfer' || (kind === 'expense' && !isFriendPaid && accountId !== null)) && !fromId ? 'Add an account in Wallet first'
     : kind === 'transfer' && accounts.find((a) => a.id === toId)?.currency !== account?.currency ? 'Transfers need two accounts in the same currency'
-    : splitOn && kind === 'expense' && mode === 'equal' && tooSmallToSplit(total, shareIds.length) ? 'Too small to split equally'
-    : splitOn && kind === 'expense' && shares.length === 0 ? 'Pick who to split with, or turn split off'
+    : splitOn && kind === 'expense' && !isFriendPaid && mode === 'equal' && tooSmallToSplit(total, shareIds.length) ? 'Too small to split equally'
+    : splitOn && kind === 'expense' && !isFriendPaid && shares.length === 0 ? 'Pick who to split with, or turn split off'
     : mine < 0 ? 'Friends\' shares exceed the total'
     : null;
 
@@ -184,9 +192,18 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
       }
       setAmount(String(offsetAmount(total, offsetRate)));
     }
+    setPaidByFriend(false);
     setOffsetPending(false);
     if ((id ? accounts.find((a) => a.id === id)?.currency : 'HKD') !== currency) setFx(undefined);
     setAccountId(id);
+  };
+
+  const selectPaidByFriend = () => {
+    setPaidByFriend(true);
+    setAccountId(null);
+    setSplitOn(false);
+    setOffsetPending(false);
+    if (currency !== 'HKD') setFx(undefined);
   };
 
   const switchMode = (m: SplitMode) => {
@@ -221,12 +238,14 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
 
   const dirty = !entry && (
     !!source || amount !== '0' || kind !== (preset.kind ?? 'expense') || categoryId !== undefined
-    || accountId !== undefined || toAccountId !== undefined || friendId !== preset.friendId
+    || paidByFriend !== Boolean(preset.paidByFriendId)
+    || accountId !== (preset.paidByFriendId ? null : undefined) || toAccountId !== undefined
+    || friendId !== (preset.paidByFriendId ?? preset.friendId)
     || offsetPending || day !== today || title !== '' || note !== '' || fx !== undefined || splitOn !== !!preset.splitFriendId
     || shareIds.join(',') !== (preset.splitFriendId ?? '') || mode !== 'equal' || Object.keys(custom).length > 0
   );
   const { back, leave, confirming, keepEditing } = useDraftBack(dirty);
-  const recent = !entry && !dirty && !preset.friendId && !preset.splitFriendId && !preset.kind
+  const recent = !entry && !dirty && !preset.friendId && !preset.splitFriendId && !preset.paidByFriendId && !preset.kind
     ? recentEntryTemplates(entries) : [];
   const repeat = (source: Entry, replace = false) => void nav('/add', { replace, state: { templateId: source.id } });
 
@@ -236,10 +255,10 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     const built = {
       kind, amount: total, title: title.trim() || defaultTitle, note: note.trim() || undefined,
       occurredAt: dayToIso(day, entry?.occurredAt), currency, fxRate,
-      accountId: fromId,
+      accountId: isFriendPaid ? undefined : fromId,
       toAccountId: kind === 'transfer' ? toId : undefined,
       categoryId: money ? category?.id : undefined,
-      friendId: kind === 'settlement' ? friendId : undefined,
+      friendId: kind === 'settlement' || isFriendPaid ? friendId : undefined,
       shares,
     };
     const r = entry
@@ -275,19 +294,28 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     }
   };
 
-  const accountChips = ({ value, onPick, none, from = liveAccounts }: { value?: string; onPick: (id: string | null) => void; none?: string; from?: typeof liveAccounts }) => (
-    <div className={`flex gap-2 pb-1 ${kind === 'settlement' ? 'flex-wrap' : 'overflow-x-auto no-scrollbar'}`}>
+  const accountChips = ({
+    value, onPick, none, friendChip, from = liveAccounts,
+  }: {
+    value?: string; onPick: (id: string | null) => void; none?: string; friendChip?: boolean; from?: typeof liveAccounts;
+  }) => (
+    <div className={`flex gap-2 pb-1 ${kind === 'settlement' || friendChip ? 'flex-wrap' : 'overflow-x-auto no-scrollbar'}`}>
       {from.map((a) => (
-        <Chip key={a.id} active={a.id === value} onClick={() => onPick(a.id)} color="bg-neo-yellow">{a.name}</Chip>
+        <Chip key={a.id} active={!isFriendPaid && a.id === value} onClick={() => onPick(a.id)} color="bg-neo-yellow">{a.name}</Chip>
       ))}
-      {none && <Chip active={value === undefined} onClick={() => onPick(null)} color="bg-neo-orange">{none}</Chip>}
-      {liveAccounts.length === 0 && (
+      {friendChip && (
+        <Chip active={isFriendPaid} onClick={selectPaidByFriend} color="bg-neo-orange">Friend</Chip>
+      )}
+      {none && <Chip active={!isFriendPaid && value === undefined} onClick={() => onPick(null)} color="bg-neo-orange">{none}</Chip>}
+      {liveAccounts.length === 0 && !friendChip && (
         <p className="text-xs font-bold uppercase text-gray-600">No accounts yet. <Link to="/wallet" className="underline">Add one in Wallet</Link></p>
       )}
     </div>
   );
 
   const owing = [...friends].sort((a, b) => b.balance - a.balance);
+  const deductHkd = isFriendPaid && total > 0 && fxRate > 0 ? offsetAmount(total, fxRate) : 0;
+  const afterFriendBalance = round2(balance - deductHkd);
 
   return (
     <div className="min-h-screen pb-32 bg-neo-bg dark:bg-zinc-950">
@@ -326,7 +354,16 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
         )}
         <div className="grid grid-cols-4 gap-2" role="group" aria-label="Entry type">
           {KINDS.map(({ kind: k, color }) => (
-            <Chip key={k} active={kind === k} color={color} onClick={() => { if (k !== kind) setOffsetPending(false); setKind(k); }} className="justify-center !px-1 text-[11px] uppercase">
+            <Chip key={k} active={kind === k} color={color} onClick={() => {
+              if (k !== kind) {
+                setOffsetPending(false);
+                if (k !== 'expense' && paidByFriend) {
+                  setPaidByFriend(false);
+                  if (accountId === null) setAccountId(undefined);
+                }
+              }
+              setKind(k);
+            }} className="justify-center !px-1 text-[11px] uppercase">
               {KIND_LABEL[k]}
             </Chip>
           ))}
@@ -386,12 +423,62 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
         )}
 
         <div>
-          <FieldLabel>{kind === 'transfer' ? 'From account' : kind === 'settlement' ? 'Paid into' : 'Account'}</FieldLabel>
+          <FieldLabel>{kind === 'transfer' ? 'From account' : kind === 'settlement' ? 'Paid into' : kind === 'expense' ? 'Paid by' : 'Account'}</FieldLabel>
           {accountChips({
             value: fromId,
             onPick: pickAccount,
-            none: kind === 'settlement' ? 'Offset (no money moved)' : kind === 'expense' && source && !source.accountId ? 'No account' : undefined,
+            friendChip: kind === 'expense',
+            none: kind === 'settlement' ? 'Offset (no money moved)' : kind === 'expense' && source && !source.accountId && !source.friendId ? 'No account' : undefined,
           })}
+          {isFriendPaid && (
+            <div className="mt-4">
+              <FieldLabel>Which friend paid?</FieldLabel>
+              <div className="flex flex-wrap gap-2">
+                {owing.map((f) => (
+                  <Chip key={f.id} active={f.id === friendId} onClick={() => setFriendId(f.id)} color="bg-neo-orange">
+                    <Avatar src={f.avatar} alt={f.name} size="sm" />
+                    <span className="text-left leading-tight">{f.name.split(' ')[0]}
+                      <span className={`block text-[10px] ${f.balance > 0 ? 'text-neo-greenDark' : f.balance < 0 ? 'text-neo-danger' : 'text-gray-600'}`}>
+                        {f.balance > 0 ? `owes ${formatCurrency(f.balance)}` : f.balance < 0 ? `you owe ${formatCurrency(Math.abs(f.balance))}` : 'settled'}
+                      </span>
+                    </span>
+                  </Chip>
+                ))}
+                {friends.length === 0 && (
+                  <p className="text-xs font-bold uppercase text-gray-600">
+                    No friends yet. <Link to="/friends" className="underline">Add one in Friends</Link>
+                  </p>
+                )}
+              </div>
+              {friend && deductHkd > 0 && (
+                <div className={`mt-3 border-2 border-black p-3 flex items-center justify-between gap-2 ${
+                  balance > 0 && afterFriendBalance >= 0 ? 'bg-neo-green/20 dark:bg-neo-green/10' : 'bg-neo-orange/20 dark:bg-neo-orange/15'
+                }`}>
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-black dark:text-zinc-100 leading-snug">
+                      {balance > 0 && afterFriendBalance >= 0
+                        ? `Deducts from ${friend.name}'s loan`
+                        : balance > 0
+                          ? `Clears ${friend.name}'s ${formatCurrency(balance)} loan`
+                          : `Adds to what you owe ${friend.name}`}
+                    </p>
+                    <p className={`text-[11px] font-bold mt-0.5 ${
+                      balance > 0 && afterFriendBalance >= 0 ? 'text-neo-greenDark' : 'text-neo-danger'
+                    }`}>
+                      {balance > 0 && afterFriendBalance < 0
+                        ? `You'll owe ${friend.name} ${formatCurrency(Math.abs(afterFriendBalance))}`
+                        : `No account moved · counts as ${category?.name ?? 'Expense'}`}
+                    </p>
+                  </div>
+                  <span className={`shrink-0 px-2 py-1 border-2 border-black text-[11px] font-black tabular-nums text-black ${
+                    balance > 0 && afterFriendBalance >= 0 ? 'bg-neo-green' : 'bg-neo-orange'
+                  }`}>
+                    {balance < 0 ? `-${formatCurrency(Math.abs(balance))}` : formatCurrency(balance)} → {afterFriendBalance < 0 ? `-${formatCurrency(Math.abs(afterFriendBalance))}` : formatCurrency(afterFriendBalance)}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
           {currency !== 'HKD' && (
             <label className="flex flex-wrap items-center gap-2 mt-2 text-xs font-bold uppercase dark:text-zinc-100">
               1 {currency} =
@@ -416,7 +503,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
           </div>
         )}
 
-        {kind === 'expense' && (
+        {kind === 'expense' && !isFriendPaid && (
           <div>
             <button
               type="button"

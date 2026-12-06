@@ -86,6 +86,17 @@ export function entryView(e: Entry, { categories, accounts, friends }: Lookups, 
 
   if (forFriend) {
     const delta = friendDeltas(e).find(([id]) => id === forFriend)?.[1] ?? 0;
+    if (e.kind === 'expense' && e.friendId === forFriend) {
+      return {
+        ...base,
+        title: e.title || cat?.name || KIND_LABEL[e.kind],
+        sub: 'Paid for you · off loan',
+        currency: 'HKD',
+        amount: Math.abs(delta),
+        sign: '-',
+        tone: 'muted',
+      };
+    }
     // Money in is "+" (a repayment, same as Ledger); a share they owe me is not money moved, so no sign.
     const repay = e.kind === 'settlement';
     const sign = repay && e.accountId ? '+' : '';
@@ -109,10 +120,11 @@ export function entryView(e: Entry, { categories, accounts, friends }: Lookups, 
     default: {
       const split = e.shares.length > 0;
       const mine = round2(e.amount - sharesTotal(e));
+      const source = e.friendId ? `Paid by ${fname(e.friendId)}` : acc(e.accountId);
       return {
         ...base, title: e.title || cat?.name || 'Expense',
         // Category only when the title isn't already the category name.
-        sub: [e.title && e.title !== cat?.name && cat?.name, acc(e.accountId), split && mine > 0 && `total ${formatCurrency(e.amount, e.currency)}`].filter(Boolean).join(' · '),
+        sub: [e.title && e.title !== cat?.name && cat?.name, source, split && mine > 0 && `total ${formatCurrency(e.amount, e.currency)}`].filter(Boolean).join(' · '),
         // Receivable-only entries cost me nothing: show what's owed instead.
         amount: mine > 0 || !split ? mine : sharesTotal(e), sign: mine > 0 || !split ? '-' : '', tone: mine > 0 || !split ? 'out' : 'muted',
       };

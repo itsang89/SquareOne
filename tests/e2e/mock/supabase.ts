@@ -3,6 +3,12 @@ import { seed, userId, type Row } from './seed';
 
 // One fake database per page load. The app's normal providers and calculations still run.
 const tables = seed();
+if (new URLSearchParams(location.search).has('largeHistory')) {
+  const template = tables.entries[0];
+  for (let i = 0; i < 2100; i++) {
+    tables.entries.push({ ...template, id: `history-${i}`, occurred_at: '2020-01-01T00:00:00Z' });
+  }
+}
 const email = 'student@example.test';
 let session: Session | null = {
   access_token: 'squareone-mock-only',
@@ -20,7 +26,7 @@ class Query {
   private values: Record<string, unknown> = {};
   private one = false;
 
-  constructor(private rows: Row[]) {}
+  constructor(private table: string, private rows: Row[]) {}
 
   select() { return this; }
   eq(key: string, value: unknown) { this.filters.push([key, value]); return this; }
@@ -35,6 +41,9 @@ class Query {
   insert(values: Record<string, unknown>) { this.operation = 'insert'; this.values = values; return this; }
 
   private execute() {
+    if (this.operation === 'select' && location.search.includes('largeHistory')) {
+      console.debug(`mock select: ${this.table} ${JSON.stringify(this.filters)} ${this.bounds[0]}`);
+    }
     let matches = this.rows.filter((row) => this.filters.every(([key, value]) => row[key] === value));
     if (this.operation === 'insert') {
       matches = [{ ...this.values, id: crypto.randomUUID() }];
@@ -76,7 +85,7 @@ export const supabase = {
   },
   from(table: string) {
     if (!Object.hasOwn(tables, table)) throw new Error(`Unsupported mock table: ${table}`);
-    return new Query(tables[table]);
+    return new Query(table, tables[table]);
   },
   rpc(name: string, { p_entry, p_shares }: { p_entry: Row; p_shares: unknown[] }) {
     return {
@@ -94,7 +103,17 @@ export const supabase = {
       },
     };
   },
-  // Writes refresh via AppContext. This mock does not simulate other clients.
-  channel: () => ({ on: () => ({ subscribe: () => ({}) }) }),
-  removeChannel() {},
+  channel: () => ({
+    on(_type: string, { table }: { table: string }, callback: (payload: unknown) => void) {
+      const event = `mock-postgres:${table}`;
+      const handler = (change: Event) => callback((change as CustomEvent).detail);
+      return {
+        subscribe() {
+          window.addEventListener(event, handler);
+          return { unsubscribe: () => window.removeEventListener(event, handler) };
+        },
+      };
+    },
+  }),
+  removeChannel(channel: { unsubscribe: () => void }) { channel.unsubscribe(); },
 };

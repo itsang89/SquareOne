@@ -98,19 +98,19 @@ export const Wallet: React.FC = () => {
 
   const row = (a: Account) => (
     <li key={a.id} className={`flex items-stretch bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm ${a.archived ? 'opacity-60' : ''}`}>
-      <Link to={`/ledger?account=${a.id}&month=all`} className="flex-1 min-w-0 flex items-center justify-between gap-3 p-4">
+      <Link to={`/ledger?account=${a.id}&month=all`} className="flex-1 min-w-0 flex items-center justify-between gap-2 p-3 sm:gap-3 sm:p-4">
         <span className="min-w-0">
-          <span className="block font-bold text-lg leading-tight truncate dark:text-zinc-100">{a.name}</span>
+          <span className="block font-bold text-lg leading-tight break-words dark:text-zinc-100">{a.name}</span>
           <span className="block text-xs font-medium text-gray-600">{a.currency}{a.archived ? ' · archived' : ''}</span>
         </span>
         <span className={`font-black text-lg tabular-nums shrink-0 ${(balances.get(a.id) ?? 0) < 0 ? 'text-neo-danger' : 'dark:text-zinc-100'}`}>
           {formatCurrency(balances.get(a.id) ?? 0, a.currency)}
         </span>
       </Link>
-      <button type="button" onClick={() => open(a)} aria-label={`Edit ${a.name}`} className="w-12 grid place-items-center border-l-2 border-black dark:text-zinc-100 hover:bg-neo-yellow/40">
+      <button type="button" onClick={() => open(a)} aria-label={`Edit ${a.name}`} className="w-11 shrink-0 sm:w-12 grid place-items-center border-l-2 border-black dark:text-zinc-100 hover:bg-neo-yellow/40">
         <Pencil size={16} />
       </button>
-      <button type="button" onClick={() => { setRecon(a); setReconId(crypto.randomUUID()); setActual(String(balances.get(a.id) ?? 0)); }} aria-label={`Reconcile ${a.name}`} className="w-12 grid place-items-center border-l-2 border-black dark:text-zinc-100 hover:bg-neo-yellow/40">
+      <button type="button" onClick={() => { setRecon(a); setReconId(crypto.randomUUID()); setActual(String(balances.get(a.id) ?? 0)); }} aria-label={`Reconcile ${a.name}`} className="w-11 shrink-0 sm:w-12 grid place-items-center border-l-2 border-black dark:text-zinc-100 hover:bg-neo-yellow/40">
         <Scale size={16} />
       </button>
     </li>

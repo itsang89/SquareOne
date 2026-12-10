@@ -22,8 +22,8 @@ The app protects ledger and settings routes with a session check. `authRedirectT
 ## State and data flow
 
 - `AuthContext` manages the Supabase session and profile. Sign-in supports email/password, Google, and Apple.
-- `AppContext` pages through friends, accounts, categories, entries with nested shares, and subscriptions. After a successful write it reloads data. On a partial read failure it keeps existing data for the failed query and exposes an error.
-- Each of the six live tables has a `<table>-changes` Realtime channel filtered by `user_id`. All six feed the same 400 ms debounced reload. Channels are removed on session change or unmount.
+- `AppContext` pages through friends, accounts, categories, entries with nested shares, and subscriptions. Entry writes refresh the affected rows with their shares. Other writes use a full reload to account for cascading changes. On a partial read failure it keeps existing data for the failed query and exposes an error.
+- Each of the six live tables has a `<table>-changes` Realtime channel filtered by `user_id`. A shared 400 ms debounce batches entry and share events by entry ID. Other table events and events without an entry ID request a full reload. Channels are removed on session change or unmount.
 - `utils/calculations.ts` computes balances and reports from entries. `utils/entryUi.ts` builds display data for entry rows and search results.
 - `SearchContext` controls global search. `components/ToastContext.tsx` provides feedback for actions.
 

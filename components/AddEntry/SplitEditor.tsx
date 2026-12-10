@@ -47,9 +47,9 @@ export const SplitEditor: React.FC<Props> = ({ friends, ids, onToggle, mode, onM
   <div className="border-2 border-black bg-white dark:bg-zinc-900 p-3 space-y-3 shadow-neo-sm">
     <div className="flex flex-wrap gap-2">
       {shown.map((f) => (
-        <Chip key={f.id} active={ids.includes(f.id)} onClick={() => onToggle(f.id)} color="bg-neo-orange">
+        <Chip key={f.id} active={ids.includes(f.id)} onClick={() => onToggle(f.id)} color="bg-neo-orange" className="max-w-full" ariaLabel={f.name}>
           <Avatar src={f.avatar} alt={f.name} size="sm" />
-          {f.name.split(' ')[0]}
+          <span className="min-w-0 break-words text-left">{f.name}</span>
         </Chip>
       ))}
       {(hidden > 0 || expanded) && friends.length > COLLAPSED && (

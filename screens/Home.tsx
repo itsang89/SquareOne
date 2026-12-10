@@ -51,7 +51,8 @@ export const Home: React.FC = () => {
 
       <DataLoadErrorBanner error={error} loading={loading} onRetry={refetch} />
 
-      <div className="p-5 space-y-6">
+      <div className="p-5 grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start">
+        <div className="min-w-0 space-y-6">
         <MonthSummary />
 
         <section>
@@ -61,7 +62,8 @@ export const Home: React.FC = () => {
           </Link>
         </section>
 
-        <section className="space-y-3">
+        </div>
+        <section className="min-w-0 space-y-3">
           <div className="flex items-center justify-between bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm">
             <button type="button" aria-label="Previous week" onClick={() => setWeek((w) => w - 1)} className="p-3 dark:text-zinc-100"><ChevronLeft size={22} /></button>
             <div className="text-center" aria-live="polite">

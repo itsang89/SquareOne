@@ -34,19 +34,19 @@ export const CategoryGrid: React.FC<Props> = ({ categories, selectedId, onSelect
 
   return (
     <div>
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 sm:gap-2">
         {shown.map((c) => (
           <button
             key={c.id}
             type="button"
             onClick={() => onSelect(c.id)}
             aria-pressed={c.id === selectedId}
-            className={`flex flex-col items-center justify-center gap-1 py-2 px-1 border-2 border-black min-h-[68px] ${
+            className={`flex flex-col items-center justify-center gap-1 py-1 px-1 border-2 border-black min-h-[52px] sm:min-h-[68px] ${
               c.id === selectedId ? 'shadow-neo-sm -translate-y-0.5 bg-neo-yellow' : 'bg-white dark:bg-zinc-900'
             }`}
           >
             <CategoryTile category={c} size="sm" />
-            <span className={`text-[10px] font-bold uppercase leading-tight text-center line-clamp-2 break-words w-full ${c.id === selectedId ? 'text-black' : 'dark:text-zinc-100'}`}>{c.name}</span>
+            <span className={`text-[10px] font-bold uppercase leading-tight text-center break-words w-full ${c.id === selectedId ? 'text-black' : 'dark:text-zinc-100'}`}>{c.name}</span>
           </button>
         ))}
         {!all && categories.length > VISIBLE && (
@@ -58,7 +58,7 @@ export const CategoryGrid: React.FC<Props> = ({ categories, selectedId, onSelect
           type="button"
           onClick={() => setAdding((v) => !v)}
           aria-label="New category"
-          className="border-2 border-dashed border-black flex flex-col items-center justify-center gap-1 min-h-[68px] dark:text-zinc-100"
+          className="border-2 border-dashed border-black flex flex-col items-center justify-center gap-1 min-h-[52px] sm:min-h-[68px] dark:text-zinc-100"
         >
           <Plus size={20} />
           <span className="text-[10px] font-bold uppercase">New</span>

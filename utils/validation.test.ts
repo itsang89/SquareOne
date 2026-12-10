@@ -1,5 +1,22 @@
 import { describe, it, expect } from 'vitest';
-import { isValidEmail, isValidAmount } from './validation';
+import { isValidEmail, isValidAmount, transferProblem } from './validation';
+
+describe('transfer write validation', () => {
+  const accounts = [{ id: 'bank', currency: 'HKD' }, { id: 'cash', currency: 'HKD' }, { id: 'wise', currency: 'GBP' }];
+  const transfer = { accountId: 'bank', toAccountId: 'cash', currency: 'HKD' };
+
+  it('accepts a matched pair and rejects the wrong entry or wallet currency', () => {
+    expect(transferProblem(accounts, transfer)).toBeNull();
+    expect(transferProblem(accounts, { ...transfer, toAccountId: 'wise' })).toMatch(/same currency/);
+    expect(transferProblem(accounts, { ...transfer, currency: 'GBP' })).toMatch(/same currency/);
+  });
+
+  it('rejects duplicate, missing or unowned wallet IDs', () => {
+    for (const toAccountId of ['bank', undefined, 'other-user-wallet']) {
+      expect(transferProblem(accounts, { ...transfer, toAccountId })).toMatch(/two different accounts/);
+    }
+  });
+});
 
 describe('isValidEmail', () => {
   it('accepts a well-formed email', () => {

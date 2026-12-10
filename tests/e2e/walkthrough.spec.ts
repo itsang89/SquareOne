@@ -8,7 +8,7 @@ const nav = (page: Page, name: string) => page.getByRole('navigation', { name: '
 async function capture(page: Page, info: TestInfo, name: string) {
   await page.mouse.move(0, 0);
   await page.screenshot({
-    path: `docs/exp/before/${info.project.name}/${name}.png`,
+    path: `docs/exp/after/${info.project.name}/${name}.png`,
     animations: 'disabled',
   });
 }
@@ -37,6 +37,43 @@ test.beforeEach(async ({ page, context, baseURL }) => {
   });
 });
 
+test('entry writes and realtime events read only changed rows after hydrating a large history', async ({ page }) => {
+  const reads: string[] = [];
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().startsWith('mock select:')) reads.push(message.text());
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/?largeHistory');
+  await expect(page.getByText('Alex paid back dinner', { exact: true })).toBeVisible();
+  expect(reads.filter((read) => read.startsWith('mock select: entries'))).toHaveLength(3);
+  await nav(page, 'Add entry').click();
+  await button(page, '8').click();
+  await button(page, 'Meals').click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Targeted read');
+  reads.length = 0;
+  await button(page, /^Save expense/).click();
+  await expect(page.getByRole('link', { name: /Targeted read/ })).toBeVisible();
+  expect(reads).toHaveLength(1);
+  expect(reads[0]).toMatch(/^mock select: entries .*"id"/);
+
+  reads.length = 0;
+  await page.evaluate(async (moduleUrl) => {
+    const { supabase: mock } = await import(moduleUrl);
+    const { data: entry } = await mock.from('entries').select('*').eq('title', 'Targeted read').single();
+    await mock.from('entries').update({ title: 'Changed on another device' }).eq('id', entry.id);
+    for (const [table, row] of [['entries', { id: entry.id }], ['entry_shares', { entry_id: entry.id }]]) {
+      window.dispatchEvent(new CustomEvent(`mock-postgres:${table}`, { detail: { eventType: 'UPDATE', new: row } }));
+    }
+  }, '/tests/e2e/mock/supabase.ts');
+  await expect(page.getByRole('link', { name: /Changed on another device/ })).toBeVisible();
+  // One test setup read plus one targeted refresh, even with two events for the entry.
+  expect(reads).toHaveLength(2);
+  expect(reads[1]).toMatch(/^mock select: entries .*"id"/);
+  expect(errors).toEqual([]);
+});
+
 test('seeded screens, entry lifecycle, ledger filters and chart ranges', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('console', (message) => {
@@ -47,6 +84,7 @@ test('seeded screens, entry lifecycle, ledger filters and chart ranges', async (
   try {
     await page.goto('/');
     await expect(heading(page, 'SquareOne')).toBeVisible();
+    if (info.project.name === 'desktop') expect((await page.locator('header').boundingBox())?.width).toBeGreaterThan(800);
     await expect(page.getByText('Alex paid back dinner', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => [innerWidth, innerHeight])).toEqual(
       info.project.name === 'mobile' ? [390, 844] : [1440, 900],
@@ -56,6 +94,7 @@ test('seeded screens, entry lifecycle, ledger filters and chart ranges', async (
     await nav(page, 'Wallet').click();
     await expect(heading(page, 'Wallet')).toBeVisible();
     await expect(page.getByText('Wise GBP', { exact: true })).toBeVisible();
+    expect(await page.getByText('Campus Bank', { exact: true }).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await capture(page, info, '02-wallet');
 
     await nav(page, 'Ledger').click();
@@ -68,13 +107,19 @@ test('seeded screens, entry lifecycle, ledger filters and chart ranges', async (
     await capture(page, info, '04-add-entry');
     await button(page, '8').click();
     await button(page, '0').click();
-    await button(page, 'Hide keypad').click();
     await button(page, 'Meals').click();
+    await expect(button(page, 'Show keypad')).toBeVisible();
+    if (info.project.name === 'mobile') {
+      await expect(button(page, 'Today')).toBeInViewport();
+      const label = button(page, 'Entertainment').getByText('Entertainment');
+      expect(await label.evaluate(el => el.clientHeight)).toBeLessThan(18);
+    }
     await button(page, 'Split with friends').click();
-    const alexChoices = button(page, 'A Alex');
-    await expect(alexChoices).toHaveCount(2);
-    await alexChoices.first().click();
-    await alexChoices.first().scrollIntoViewIfNeeded();
+    const alexChan = button(page, 'Alex Chan');
+    await expect(alexChan).toHaveText(/Alex Chan/);
+    await expect(button(page, 'Alex Wong')).toHaveText(/Alex Wong/);
+    await alexChan.click();
+    await alexChan.scrollIntoViewIfNeeded();
     await capture(page, info, '11-split-same-name');
     await page.getByRole('textbox', { name: 'Title' }).fill('Walkthrough noodles');
     await button(page, /^Save expense/).click();
@@ -112,6 +157,8 @@ test('seeded screens, entry lifecycle, ledger filters and chart ranges', async (
 
     await nav(page, 'Charts').click();
     await expect(heading(page, 'Charts')).toBeVisible();
+    await expect(button(page, 'Undo')).toBeVisible();
+    await expect(button(page, 'Dismiss')).toHaveCount(1);
     await expect(page.getByRole('button', { name: /Exchange prep/ })).toBeVisible();
     await capture(page, info, '18-charts-toast-stack');
     await dismissToasts(page);
@@ -130,7 +177,7 @@ test('seeded screens, entry lifecycle, ledger filters and chart ranges', async (
     await tab('Net worth').click();
     await expect(page.locator('.recharts-area-area')).toBeVisible();
     await tab('Month').click();
-    await expect(page.getByText('Dec 2026', { exact: true })).toBeVisible();
+    await expect(page.getByText('Nov 2026', { exact: true })).toBeVisible();
     await capture(page, info, '14-charts-month-reset');
 
     await nav(page, 'Home').click();
@@ -173,14 +220,26 @@ test('seeded screens, entry lifecycle, ledger filters and chart ranges', async (
     await page.getByLabel('Title', { exact: true }).fill('Audit rail pass');
     await page.getByLabel('Amount', { exact: true }).fill('50');
     await page.getByLabel('Account', { exact: true }).selectOption({ label: 'Euro cash' });
+    await expect(button(page, 'Save')).toBeDisabled();
     await expect(page.getByText('HK$169.40', { exact: true })).toBeVisible();
     await button(page, 'Save').scrollIntoViewIfNeeded();
     await capture(page, info, '15-subscription-no-fx');
+    const rate = page.getByLabel('Exchange rate (HKD per EUR)', { exact: true });
+    await rate.fill('0');
+    await expect(button(page, 'Save')).toBeDisabled();
+    await rate.fill('8.5');
+    await expect(page.getByText('Estimated HK$425.00 per bill', { exact: true })).toBeVisible();
     await button(page, 'Save').click();
     await expect(page.getByText('Audit rail pass', { exact: true })).toBeVisible();
-    await expect(page.getByText('HK$219.40', { exact: true })).toBeVisible();
+    await expect(page.getByText('HK$594.40', { exact: true })).toBeVisible();
     await dismissToasts(page);
     await capture(page, info, '16-subscription-one-to-one');
+
+    await nav(page, 'Add entry').click();
+    await button(page, 'Friend').click();
+    for (const name of ['Alex Chan', 'Alex Wong']) await expect(button(page, name)).toHaveText(new RegExp(name));
+    await button(page, 'Settle up').click();
+    for (const name of ['Alex Chan', 'Alex Wong']) await expect(button(page, name)).toHaveText(new RegExp(name));
   } finally {
     await info.attach('browser-errors', { body: JSON.stringify(errors, null, 2), contentType: 'application/json' });
     expect(errors, 'Browser console errors and uncaught exceptions').toEqual([]);

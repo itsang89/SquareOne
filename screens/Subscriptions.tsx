@@ -20,7 +20,7 @@ export const Subscriptions: React.FC = () => {
   const { subscriptions, accounts, categories, entries, loading, error, refetch, addSubscription, updateSubscription, deleteSubscription, isProcessing } = useAppContext();
   const { success, error: showError } = useToast();
   const [editing, setEditing] = useState<Subscription | 'new' | null>(null);
-  const [f, setF] = useState({ title: '', amount: '', categoryId: '', accountId: '', kind: 'expense' as Subscription['kind'], cadence: 'monthly' as Cadence, nextDate: '' });
+  const [f, setF] = useState({ title: '', amount: '', categoryId: '', accountId: '', rate: '', kind: 'expense' as Subscription['kind'], cadence: 'monthly' as Cadence, nextDate: '' });
 
   const perMonth = (k: Subscription['kind']) => round2(subscriptions.filter((s) => s.active && s.kind === k).reduce((t, s) => t + s.amount * s.fxRate * PER_MONTH[s.cadence], 0));
   const cats = categories.filter((c) => c.kind === f.kind && !c.archived);
@@ -28,23 +28,26 @@ export const Subscriptions: React.FC = () => {
   const open = (s: Subscription | 'new') => {
     setEditing(s);
     setF(s === 'new'
-      ? { title: '', amount: '', categoryId: '', accountId: accounts.find((a) => !a.archived)?.id ?? '', kind: 'expense', cadence: 'monthly', nextDate: localDay(new Date().toISOString()) }
-      : { title: s.title, amount: String(s.amount), kind: s.kind, categoryId: s.categoryId ?? '', accountId: s.accountId ?? '', cadence: s.cadence, nextDate: s.nextDate });
+      ? { title: '', amount: '', categoryId: '', accountId: accounts.find((a) => !a.archived)?.id ?? '', rate: '', kind: 'expense', cadence: 'monthly', nextDate: localDay(new Date().toISOString()) }
+      : { title: s.title, amount: String(s.amount), kind: s.kind, categoryId: s.categoryId ?? '', accountId: s.accountId ?? '', rate: String(s.fxRate), cadence: s.cadence, nextDate: s.nextDate });
   };
 
   const done = (r: { success: boolean; error?: Error }, msg: string) => {
     if (r.success) { success(msg); setEditing(null); } else showError('Could not save subscription', r.error?.message);
   };
 
-  const amount = parseFloat(f.amount);
-  const valid = f.title.trim() && amount > 0 && f.nextDate && (f.kind === 'expense' || f.accountId); // income entries need an account
+  const amount = Number(f.amount);
+  const currency = accounts.find((a) => a.id === f.accountId)?.currency ?? 'HKD';
+  const fxRate = currency === 'HKD' ? 1 : Number(f.rate);
+  const validRate = /^\d*(?:\.\d{1,6})?$/.test(currency === 'HKD' ? '1' : f.rate) && fxRate > 0 && fxRate < 100_000_000;
+  const suggestedRate = currency === 'HKD' ? undefined : latestFx(entries)[currency];
+  const valid = f.title.trim() && Number.isFinite(amount) && amount > 0 && f.nextDate && validRate && (f.kind === 'expense' || f.accountId);
 
   const save = async () => {
     if (!valid || !editing) return;
-    const currency = accounts.find((a) => a.id === f.accountId)?.currency ?? 'HKD';
     const data = {
       title: f.title.trim(), kind: f.kind, amount, cadence: f.cadence, nextDate: f.nextDate, currency,
-      fxRate: currency === 'HKD' ? 1 : latestFx(entries)[currency] ?? 1,
+      fxRate,
       categoryId: f.categoryId || undefined, accountId: f.accountId || undefined,
     };
     done(editing === 'new' ? await addSubscription(data) : await updateSubscription(editing.id, data), 'Subscription saved');
@@ -118,10 +121,29 @@ export const Subscriptions: React.FC = () => {
           {cats.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
         </select>
         <FieldLabel>Account</FieldLabel>
-        <select aria-label="Account" className={`${SELECT_CLASS} mb-6`} value={f.accountId} onChange={(e) => setF({ ...f, accountId: e.target.value })}>
+        <select aria-label="Account" className={`${SELECT_CLASS} mb-4`} value={f.accountId} onChange={(e) => {
+          const accountId = e.target.value;
+          const nextCurrency = accounts.find((a) => a.id === accountId)?.currency ?? 'HKD';
+          setF({ ...f, accountId, rate: nextCurrency === currency ? f.rate : '' });
+        }}>
           <option value="">None</option>
           {accounts.filter((a) => !a.archived || a.id === f.accountId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
+        {currency !== 'HKD' && (
+          <div className="mb-4">
+            <NeoInput label={`Exchange rate (HKD per ${currency})`} inputMode="decimal" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} />
+            {suggestedRate !== undefined && (
+              <button type="button" className="text-sm font-bold underline dark:text-zinc-100" onClick={() => setF({ ...f, rate: String(suggestedRate) })}>
+                Use last logged rate ({suggestedRate})
+              </button>
+            )}
+            <p className="mt-2 text-sm font-bold dark:text-zinc-100">
+              {validRate && Number.isFinite(amount) && amount > 0
+                ? `Estimated ${formatCurrency(round2(amount * fxRate))} per bill`
+                : 'Enter a positive rate with up to six decimal places.'}
+            </p>
+          </div>
+        )}
         <div className="flex gap-3">
           {editing && editing !== 'new' && (
             <DeleteConfirmButton size="expanded" ariaLabel="Delete subscription" onConfirm={async () => done(await deleteSubscription(editing.id), 'Subscription deleted')} />

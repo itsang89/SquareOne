@@ -9,7 +9,6 @@ import { NetWorthChart, type NWPoint } from '../components/Charts/NetWorthChart'
 import {
   dailySeries, monthlySeries, monthRange, netWorthSeries, totalsByCategory, yearRange,
 } from '../utils/calculations';
-import { latestFx } from '../utils/entryUi';
 
 type Tab = 'expense' | 'income' | 'trend' | 'networth';
 const TABS: [Tab, string][] = [['expense', 'Expenses'], ['income', 'Income'], ['trend', 'Trend'], ['networth', 'Net worth']];
@@ -21,7 +20,9 @@ export const Charts: React.FC = () => {
   const today = new Date();
   const [tab, setTab] = useState<Tab>('expense');
   const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState<number | null>(today.getMonth()); // null = whole year
+  const [selectedMonth, setMonth] = useState(today.getMonth());
+  const [wholeYear, setWholeYear] = useState(false);
+  const month = wholeYear ? null : selectedMonth;
 
   const range = useMemo(() => (month === null ? yearRange(year) : monthRange(year, month)), [year, month]);
   const isCurrent = year === today.getFullYear() && (month === null || month === today.getMonth());
@@ -31,7 +32,10 @@ export const Charts: React.FC = () => {
     setYear(d.getFullYear());
     setMonth(d.getMonth());
   };
-  const switchTo = (m: boolean) => setMonth(m ? (year === today.getFullYear() ? today.getMonth() : 0) : null);
+  const switchTo = (m: boolean) => {
+    if (m && year === today.getFullYear()) setMonth(Math.min(selectedMonth, today.getMonth()));
+    setWholeYear(!m);
+  };
 
   const data = useMemo(() => {
     const now = new Date(); // re-read on every entries refresh, so the "now" point includes just-recorded entries
@@ -46,7 +50,7 @@ export const Charts: React.FC = () => {
     // keep the period containing "now" (its end is in the future) so the latest point shows current value
     const cur = ends.find((e) => e.at.getTime() > now.getTime());
     const pts = cur && range.from.getTime() <= now.getTime() ? [...past, { ...cur, at: now }] : past;
-    const nw = netWorthSeries(accounts, entries, [endOf(range.from), ...pts.map((p) => p.at)], latestFx(entries));
+    const nw = netWorthSeries(accounts, entries, [endOf(range.from), ...pts.map((p) => p.at)]);
     const points: NWPoint[] = nw.map((p, i) => ({ label: i === 0 ? '' : pts[i - 1].label, value: p.value }));
     return { expense: cats('expense'), income: cats('income'), series, elapsed, points };
   }, [entries, accounts, year, month, range]);
@@ -60,7 +64,8 @@ export const Charts: React.FC = () => {
         <h1 className="text-3xl font-black uppercase leading-none">Charts</h1>
       </header>
       <DataLoadErrorBanner error={error} loading={loading} onRetry={refetch} />
-      <div className="max-w-md mx-auto p-5 space-y-4">
+      <div className="p-5 grid gap-4 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:items-start">
+      <div className="min-w-0 space-y-4" role="group" aria-label="Chart controls">
 
       <div className="flex items-center gap-2">
         <button className={arrow} onClick={() => step(-1)} aria-label="Previous period"><ChevronLeft /></button>
@@ -82,7 +87,7 @@ export const Charts: React.FC = () => {
         ))}
       </div>
 
-      <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4" role="tablist" aria-label="Chart type">
+      <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 lg:grid lg:grid-cols-2 lg:mx-0 lg:px-0" role="tablist" aria-label="Chart type">
         {TABS.map(([k, label]) => (
           <button
             key={k}
@@ -96,6 +101,8 @@ export const Charts: React.FC = () => {
         ))}
       </div>
 
+      </div>
+      <div className="min-w-0" role="group" aria-label="Chart results">
       {loading && entries.length === 0 ? (
         <NeoCard className="h-56 animate-pulse" />
       ) : tab === 'expense' || tab === 'income' ? (
@@ -105,6 +112,7 @@ export const Charts: React.FC = () => {
       ) : (
         <NetWorthChart points={data.points} hasData={accounts.length > 0 || entries.length > 0} table={month === null} />
       )}
+      </div>
       </div>
     </div>
   );

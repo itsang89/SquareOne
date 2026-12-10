@@ -4,6 +4,7 @@ import type {
 } from '../types';
 import { friendBalancesMap, getLastActivity } from '../utils/calculations';
 import { supabase } from '../utils/supabase';
+import { transferProblem } from '../utils/validation';
 import { isNetworkError, loadCache, loadOutbox, mergePending, saveCache, saveOutbox } from '../utils/offline';
 import { useToast } from '../components/ToastContext';
 import { AuthContext } from './AuthContext';
@@ -143,37 +144,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useLayoutEffect(() => {
     activeUserId.current = userId;
     clearActions();
+    // Replace the previous session's rows before paint, even if a prior refresh is still in flight.
+    const cached = userId ? loadCache<Snapshot>(userId) : null;
+    setFriendRows(cached?.friendRows ?? []);
+    setAccounts(cached?.accounts ?? []);
+    setCategories(cached?.categories ?? []);
+    setEntries(cached?.entries ?? []);
+    setSubscriptions(cached?.subscriptions ?? []);
+    setOutbox(userId ? loadOutbox(userId) : []);
+    setError(null);
+    setLoading(Boolean(userId && !cached && navigator.onLine));
   }, [userId, clearActions]);
   const flushingRef = useRef(false);
   const [rejectedCount, setRejectedCount] = useState(0);
-  /** Tracks which user ID has already had its first data load, so background refreshes don't show skeletons. */
-  const loadedUserIdRef = useRef<string | null>(null);
   /** Shared debounce timer for all Realtime subscription callbacks. */
   const realtimeRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const loadData = useCallback(async () => {
-    if (!user) {
-      setFriendRows([]); setAccounts([]); setCategories([]); setEntries([]); setSubscriptions([]); setOutbox([]);
-      setLoading(false);
-      loadedUserIdRef.current = null;
-      return;
-    }
+  const refreshQueue = useRef(Promise.resolve());
+  const enqueueRefresh = useCallback((refresh: () => Promise<void>) => {
+    const next = refreshQueue.current.then(refresh);
+    refreshQueue.current = next.catch(() => {});
+    return next;
+  }, []);
 
-    // Only show the loading skeleton on the first fetch for this user identity.
-    const isFirstLoad = loadedUserIdRef.current !== user.id;
-    loadedUserIdRef.current = user.id;
-    if (isFirstLoad) {
-      // Show the last good snapshot straight away; the fetch below refreshes it.
-      // Always replace: never leave the previous user's rows on screen.
-      const cached = loadCache<Snapshot>(user.id);
-      setFriendRows(cached?.friendRows ?? []); setAccounts(cached?.accounts ?? []); setCategories(cached?.categories ?? []);
-      setEntries(cached?.entries ?? []); setSubscriptions(cached?.subscriptions ?? []);
-      setOutbox(loadOutbox(user.id));
-      setLoading(!cached);
-    }
+  const hydrate = useCallback(async () => {
+    if (!userId || activeUserId.current !== userId) return;
     if (!navigator.onLine) { setLoading(false); return; }
     try {
-      const uid = user.id;
+      const uid = userId;
       const [friendsRes, accountsRes, categoriesRes, entriesRes, subsRes] = await Promise.all([
         fetchAll<FriendRow>((a, b) => supabase.from('friends').select('*').eq('user_id', uid)
           .order('created_at', { ascending: false }).order('id').range(a, b)),
@@ -187,7 +185,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           .order('next_date').order('id').range(a, b)),
       ]);
 
-      if (loadedUserIdRef.current !== uid) return; // user changed mid-fetch: drop stale results
+      if (activeUserId.current !== uid) return; // user changed mid-fetch: drop stale results
       const failures = [friendsRes, accountsRes, categoriesRes, entriesRes, subsRes]
         .map((r) => r.error?.message).filter(Boolean);
       failures.forEach((m) => console.warn('Error loading data:', m));
@@ -207,28 +205,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } satisfies Snapshot);
       }
     } catch (err: unknown) {
+      if (activeUserId.current !== userId) return;
       console.error('Unexpected error loading data:', err);
       if (!isNetworkError(err)) setError(toError(err, 'Failed to load data'));
     } finally {
-      setLoading(false);
+      if (activeUserId.current === userId) setLoading(false);
     }
-  }, [user]);
+  }, [userId]);
+
+  const loadData = useCallback(() => enqueueRefresh(hydrate), [enqueueRefresh, hydrate]);
+
+  // Serialize full and targeted refreshes so an earlier snapshot cannot overwrite a newer row.
+  const refreshEntries = useCallback((ids: Set<string>) => enqueueRefresh(async () => {
+    if (!userId || activeUserId.current !== userId || !navigator.onLine) return;
+    let changed: Entry[];
+    try {
+      const rows = await Promise.all([...ids].map((id) => supabase.from('entries')
+        .select('*, entry_shares(friend_id, amount)').eq('user_id', userId).eq('id', id)));
+      const failure = rows.find((row) => row.error);
+      if (failure) throw failure.error;
+      changed = rows.flatMap((row) => (row.data ?? []).map(toEntry));
+    } catch {
+      await hydrate();
+      return;
+    }
+    if (activeUserId.current !== userId) return;
+    const replace = (previous: Entry[]) => [...previous.filter((entry) => !ids.has(entry.id)), ...changed]
+      .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt) || a.id.localeCompare(b.id));
+    setEntries(replace);
+    const cached = loadCache<Snapshot>(userId);
+    if (cached) saveCache(userId, { ...cached, entries: replace(cached.entries) });
+  }), [userId, enqueueRefresh, hydrate]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  // Realtime: every table feeds one debounced refresh.
   useEffect(() => {
-    if (!user) return;
-    const schedule = () => {
+    if (!userId) return;
+    let ids = new Set<string>();
+    let fullRefresh = false;
+    const schedule = (id?: string) => {
+      if (id) ids.add(id);
+      else fullRefresh = true;
       if (realtimeRefreshTimer.current) clearTimeout(realtimeRefreshTimer.current);
-      realtimeRefreshTimer.current = setTimeout(() => void loadData(), 400);
+      realtimeRefreshTimer.current = setTimeout(() => {
+        if (fullRefresh) void loadData();
+        else void refreshEntries(ids);
+        ids = new Set();
+        fullRefresh = false;
+        realtimeRefreshTimer.current = null;
+      }, 400);
     };
     const channels = REALTIME_TABLES.map((table) =>
       supabase
         .channel(`${table}-changes`)
-        .on('postgres_changes', { event: '*', schema: 'public', table, filter: `user_id=eq.${user.id}` }, schedule)
+        .on('postgres_changes', { event: '*', schema: 'public', table, filter: `user_id=eq.${userId}` }, (payload) => {
+          const row = (payload.eventType === 'DELETE' ? payload.old : payload.new) as Record<string, unknown>;
+          const id = table === 'entries' ? row.id : table === 'entry_shares' ? row.entry_id : undefined;
+          schedule(typeof id === 'string' ? id : undefined);
+        })
         .subscribe()
     );
     return () => {
@@ -238,7 +274,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       channels.forEach((c) => supabase.removeChannel(c));
     };
-  }, [user, loadData]);
+  }, [userId, loadData, refreshEntries]);
 
   const allEntries = useMemo(() => mergePending(entries, outbox), [entries, outbox]);
 
@@ -256,13 +292,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   /** Run a write for the signed-in user, then reload. Never throws. */
   const write = useCallback(
-    async <T extends object = object>(label: string, fn: (uid: string) => Promise<T | void>): Promise<Result & T> => {
+    async <T extends object = object>(label: string, fn: (uid: string) => Promise<T | void>, entryId?: string): Promise<Result & T> => {
       if (!user) return { success: false, error: new Error('User not authenticated') } as Result & T;
       if (!navigator.onLine) return { success: false, error: OFFLINE_ERROR } as Result & T;
       setIsProcessing(true);
       try {
         const extra = await fn(user.id);
-        await loadData();
+        if (entryId) await refreshEntries(new Set([entryId]));
+        else await loadData();
         return { success: true, ...(extra ?? {}) } as Result & T;
       } catch (err: unknown) {
         console.error(`Error ${label}:`, err);
@@ -271,7 +308,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsProcessing(false);
       }
     },
-    [user, loadData]
+    [user, loadData, refreshEntries]
   );
 
   const ok = ({ error }: { error: { message: string } | null }) => {
@@ -279,6 +316,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // ---- Entries ----
+  const validateTransfer = useCallback((entry: EntryInput) => {
+    const problem = entry.kind === 'transfer' && transferProblem(accounts, entry);
+    return problem ? { success: false, error: new Error(problem) } : null;
+  }, [accounts]);
+
   const saveEntry = useCallback(
     async (input: EntryInput, accessToken?: string): Promise<string> => {
       const request = supabase.rpc('save_entry', {
@@ -309,20 +351,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       occurredAt: new Date().toISOString(), title: '', currency: 'HKD', fxRate: 1, shares: [],
       ...input, id: input.id ?? crypto.randomUUID(),
     };
-    const r = await write('adding entry', async () => ({ id: await saveEntry(entry) }));
+    const invalid = validateTransfer(entry);
+    if (invalid) return invalid;
+    const r = await write('adding entry', async () => ({ id: await saveEntry(entry) }), entry.id);
     if (r.success || opts?.onlineOnly || !user || !(r.error === OFFLINE_ERROR || isNetworkError(r.error))) return r;
     if (!queueEntry(entry)) return { success: false, error: STORAGE_ERROR };
     return { success: true, id: entry.id, queued: true };
-  }, [write, saveEntry, queueEntry, user]);
+  }, [write, saveEntry, queueEntry, user, validateTransfer]);
 
   // A still-queued entry is edited or deleted in the queue; anything else goes to the server.
   const isQueued = useCallback((id: string) => !!user && loadOutbox(user.id).some((e) => e.id === id), [user]);
   const updateEntry = useCallback(async (entry: Entry): Promise<Result> => {
+    const invalid = validateTransfer(entry);
+    if (invalid) return invalid;
     if (isQueued(entry.id)) {
       return queueEntry({ ...entry, pending: undefined }) ? { success: true } : { success: false, error: STORAGE_ERROR };
     }
-    return write('updating entry', async () => { await saveEntry(entry); });
-  }, [write, saveEntry, isQueued, queueEntry]);
+    return write('updating entry', async () => { await saveEntry(entry); }, entry.id);
+  }, [write, saveEntry, isQueued, queueEntry, validateTransfer]);
   const deleteEntry = useCallback<AppContextType['deleteEntry']>(async (id) => {
     if (user && isQueued(id)) {
       const next = loadOutbox(user.id).filter((e) => e.id !== id);
@@ -334,20 +380,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const result = await write('deleting entry', async (uid) => {
       ok(await supabase.from('entries').delete().eq('id', id).eq('user_id', uid));
-    });
+    }, id);
     return { ...result, undoable: result.success && activeUserId.current === user?.id };
   }, [write, isQueued, user]);
 
   const restoreEntry = useCallback<AppContextType['restoreEntry']>((entry, ownerId) => {
     const wrongUser = new Error('Sign in as the user who deleted this entry');
     if (activeUserId.current !== ownerId) return Promise.resolve({ success: false, error: wrongUser });
+    const invalid = validateTransfer(entry);
+    if (invalid) return Promise.resolve(invalid);
     return write('restoring entry', async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user.id !== ownerId || activeUserId.current !== ownerId) throw wrongUser;
       // Pin the verified session for this request even if auth changes before fetch.
       await saveEntry(entry, session.access_token);
-    });
-  }, [write, saveEntry]);
+    }, entry.id);
+  }, [write, saveEntry, validateTransfer]);
 
   /** Send queued entries. Stops at the first network failure; a server rejection stays queued for the next try. */
   const flushOutbox = useCallback(async () => {
@@ -356,7 +404,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!queued.length) return;
     flushingRef.current = true;
     const uid = user.id;
-    let sent = 0;
+    const sent = new Set<string>();
     let rejected = 0;
     try {
       for (const e of queued) {
@@ -367,7 +415,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // Drop it only if unchanged since we sent it; an edit made meanwhile stays queued and syncs next round.
           const sentJson = JSON.stringify(e);
           saveOutbox(uid, loadOutbox(uid).filter((x) => x.id !== e.id || JSON.stringify(x) !== sentJson));
-          sent++;
+          sent.add(e.id);
         } catch (err) {
           if (isNetworkError(err)) break;
           // Server said no (e.g. its category was deleted). It stays queued; the user edits or deletes it.
@@ -376,13 +424,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
       // Load server rows before dropping pending copies, so an open entry never flickers to "not found".
-      if (sent) await loadData();
+      if (sent.size) await refreshEntries(sent);
     } finally {
       flushingRef.current = false;
-      setRejectedCount(rejected);
-      setOutbox(loadOutbox(uid));
+      if (activeUserId.current === uid) {
+        setRejectedCount(rejected);
+        setOutbox(loadOutbox(uid));
+      }
     }
-  }, [user, saveEntry, loadData]);
+  }, [user, saveEntry, refreshEntries]);
 
   // Track connectivity; on reconnect sync the outbox and refresh. Retry every 30 s while entries wait (flaky signal fires no event).
   useEffect(() => {

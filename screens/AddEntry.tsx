@@ -11,6 +11,7 @@ import { FullPageLoading } from '../components/LoadingSpinner';
 import { AmountInput } from '../components/AddEntry/AmountInput';
 import { CategoryGrid } from '../components/AddEntry/CategoryGrid';
 import { SplitEditor, type SplitMode } from '../components/AddEntry/SplitEditor';
+import { transferProblem } from '../utils/validation';
 import { DatePicker } from '../components/AddEntry/DatePicker';
 import { useDraftBack } from '../components/AddEntry/useDraftBack';
 import { useAuth } from '../context/AuthContext';
@@ -175,9 +176,8 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     : splitOn && kind === 'expense' && !isFriendPaid && mode === 'custom' && shareIds.some((fid) => /^\s*[-−]/.test(custom[fid] ?? '')) ? 'Shares can\'t be negative'
     : splitOn && kind === 'expense' && !isFriendPaid && mode === 'custom' && shareIds.some((fid) => (custom[fid] ?? '').trim() !== '' && !/^\d+(\.\d{1,2})?$/.test(custom[fid].trim())) ? 'Check friends\' shares'
     : (kind === 'settlement' || isFriendPaid) && !friendId ? 'Pick a friend'
-    : kind === 'transfer' && (!fromId || !toId || fromId === toId) ? 'Pick two different accounts'
-    : (kind === 'income' || kind === 'transfer' || (kind === 'expense' && !isFriendPaid && accountId !== null)) && !fromId ? 'Add an account in Wallet first'
-    : kind === 'transfer' && accounts.find((a) => a.id === toId)?.currency !== account?.currency ? 'Transfers need two accounts in the same currency'
+    : (kind === 'income' || (kind === 'expense' && !isFriendPaid && accountId !== null)) && !fromId ? 'Add an account in Wallet first'
+    : kind === 'transfer' ? transferProblem(accounts, { accountId: fromId, toAccountId: toId, currency })
     : splitOn && kind === 'expense' && !isFriendPaid && mode === 'equal' && tooSmallToSplit(total, shareIds.length) ? 'Too small to split equally'
     : splitOn && kind === 'expense' && !isFriendPaid && shares.length === 0 ? 'Pick who to split with, or turn split off'
     : mine < 0 ? 'Friends\' shares exceed the total'
@@ -340,7 +340,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
         ) : <div className="w-10" />}
       </header>
 
-      <main className="p-5 space-y-6 max-w-md mx-auto">
+      <main className="p-4 sm:p-5 space-y-3 sm:space-y-6 max-w-md mx-auto">
         {recent.length > 0 && (
           // One swipeable line so the form stays near the top; hidden once you start typing.
           <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5" aria-label="Recent entries">
@@ -382,9 +382,9 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
             <FieldLabel>Who paid you back?</FieldLabel>
             <div className="flex flex-wrap gap-2">
               {owing.map((f) => (
-                <Chip key={f.id} active={f.id === friendId} onClick={() => setFriendId(f.id)} color="bg-neo-yellow">
+                <Chip key={f.id} active={f.id === friendId} onClick={() => setFriendId(f.id)} ariaLabel={f.name} className="max-w-full" color="bg-neo-yellow">
                   <Avatar src={f.avatar} alt={f.name} size="sm" />
-                  <span className="text-left leading-tight">{f.name.split(' ')[0]}
+                  <span className="min-w-0 break-words text-left leading-tight">{f.name}
                     <span className={`block text-[10px] ${f.balance > 0 ? 'text-neo-greenDark' : 'text-gray-600'}`}>
                       {f.balance > 0 ? `owes ${formatCurrency(f.balance)}` : 'settled'}
                     </span>
@@ -416,7 +416,10 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
             <CategoryGrid
               categories={categoriesByUse(categories, entries, kind === 'income' ? 'income' : 'expense').concat(category?.archived ? [category] : [])}
               selectedId={category?.id}
-              onSelect={setCategoryId}
+              onSelect={(id) => {
+                setCategoryId(id);
+                if (evaluated.status === 'valid' && total > 0) setShowNumpad(false);
+              }}
               onCreate={createCategory}
             />
           </div>
@@ -435,9 +438,9 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
               <FieldLabel>Which friend paid?</FieldLabel>
               <div className="flex flex-wrap gap-2">
                 {owing.map((f) => (
-                  <Chip key={f.id} active={f.id === friendId} onClick={() => setFriendId(f.id)} color="bg-neo-orange">
+                  <Chip key={f.id} active={f.id === friendId} onClick={() => setFriendId(f.id)} ariaLabel={f.name} className="max-w-full" color="bg-neo-orange">
                     <Avatar src={f.avatar} alt={f.name} size="sm" />
-                    <span className="text-left leading-tight">{f.name.split(' ')[0]}
+                    <span className="min-w-0 break-words text-left leading-tight">{f.name}
                       <span className={`block text-[10px] ${f.balance > 0 ? 'text-neo-greenDark' : f.balance < 0 ? 'text-neo-danger' : 'text-gray-600'}`}>
                         {f.balance > 0 ? `owes ${formatCurrency(f.balance)}` : f.balance < 0 ? `you owe ${formatCurrency(Math.abs(f.balance))}` : 'settled'}
                       </span>

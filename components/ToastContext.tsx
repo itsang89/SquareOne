@@ -25,6 +25,7 @@ const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const plainSuccessId = useRef<string | null>(null);
 
   // Per-toast expiry: id -> { timer, expiresAt }.
   const timers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; expiresAt: number; fixed?: boolean }>());
@@ -32,6 +33,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const remove = useCallback((id: string) => {
     clearTimeout(timers.current.get(id)?.timer);
     timers.current.delete(id);
+    if (plainSuccessId.current === id) plainSuccessId.current = null;
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
@@ -42,9 +44,13 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const show = useCallback((toast: Omit<Toast, 'id'>) => {
     const id = Math.random().toString(36).substring(2, 9);
+    if (toast.type === 'success') {
+      if (plainSuccessId.current) remove(plainSuccessId.current);
+      if (!toast.action) plainSuccessId.current = id;
+    }
     setToasts((prev) => [...prev, { ...toast, id }]);
     schedule(id, toast.duration ?? 5000, !!toast.action);
-  }, [schedule]);
+  }, [schedule, remove]);
 
   const clearActions = useCallback(() => {
     for (const [id, { fixed }] of timers.current) {

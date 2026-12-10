@@ -5,3 +5,9 @@
 - Added the dev-only mock and Chrome walkthrough. Run `npm run test:e2e` to reproduce the 390×844 and 1440×900 baselines.
 - Before screenshots are in [docs/exp/before](docs/exp/before/). Findings and the ranked product shortlist are in [EXP_AUDIT.md](EXP_AUDIT.md).
 - Start the next stage with recurring FX accuracy and friend-picker identity. Use a separate destination for after screenshots to preserve this baseline.
+
+## Stage 3-S2
+
+- Closed the seven ranked findings and four engineering findings. See [audit status and regression coverage](EXP_AUDIT.md).
+- Re-ran the mock Chrome walkthrough and saved matching screenshots in [docs/exp/after](docs/exp/after/).
+- Subscription FX uses the accepted rate. Entry edits now read changed rows, with full hydration retained for startup and cascade recovery.

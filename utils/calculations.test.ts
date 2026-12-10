@@ -112,6 +112,15 @@ describe('accounts and net worth', () => {
     expect(vals).toEqual([70, 100, 70]); // 100-40+10 (settled) | 100 | 60 + 10 owed
     expect(netWorthSeries([acct('bank')], es, pts)[0].value).toBe(netWorth([acct('bank')], es));
   });
+  it('values foreign balances using only rates recorded by each point', () => {
+    const gbp = acct('wise', { currency: 'GBP' });
+    const es = [
+      entry({ kind: 'income', amount: 100, currency: 'GBP', fxRate: 10, accountId: gbp.id, occurredAt: at(2026, 1, 1) }),
+      entry({ kind: 'expense', amount: 10, currency: 'GBP', fxRate: 11, accountId: gbp.id, occurredAt: at(2026, 1, 3) }),
+    ];
+    const points = [new Date(2026, 0, 4), new Date(2026, 0, 2)];
+    expect(netWorthSeries([gbp], es, points).map(({ value }) => value)).toEqual([990, 1000]);
+  });
 });
 
 describe('stats', () => {

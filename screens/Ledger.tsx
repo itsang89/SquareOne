@@ -83,8 +83,8 @@ export const Ledger: React.FC = () => {
     : new Date(`${month}-01T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 
   return (
-    <div className="min-h-screen pb-28 bg-neo-bg dark:bg-zinc-950">
-      <header className="sticky top-0 z-20 bg-neo-bg/95 dark:bg-zinc-950/95 backdrop-blur-sm border-b-2 border-black px-5 pt-5 pb-3 space-y-3">
+    <div className="min-h-screen pb-28 lg:grid lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:items-start bg-neo-bg dark:bg-zinc-950">
+      <header className="sticky top-0 z-20 bg-neo-bg/95 dark:bg-zinc-950/95 backdrop-blur-sm border-b-2 border-black px-5 pt-5 pb-3 space-y-3 lg:border-b-0 lg:border-r-2">
         <h1 className="text-3xl font-black uppercase leading-none dark:text-zinc-100">Ledger</h1>
 
         <div className="flex gap-2">
@@ -166,6 +166,7 @@ export const Ledger: React.FC = () => {
         </p>
       </header>
 
+      <div className="min-w-0">
       <DataLoadErrorBanner error={error} loading={loading} onRetry={refetch} />
 
       <main className="p-5 space-y-5">
@@ -187,6 +188,7 @@ export const Ledger: React.FC = () => {
           </button>
         )}
       </main>
+      </div>
     </div>
   );
 };

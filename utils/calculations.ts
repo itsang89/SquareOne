@@ -160,22 +160,27 @@ export function netWorth(accounts: Account[], entries: Entry[], fx?: Record<stri
 export function netWorthSeries(
   accounts: Account[],
   entries: Entry[],
-  points: Date[],
-  fx?: Record<string, number>
+  points: Date[]
 ): { at: Date; value: number }[] {
-  const live = new Map(accounts.filter((a) => !a.archived).map((a) => [a.id, rate(fx, a.currency)]));
-  const sorted = [...entries].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  const live = new Map(accounts.filter((a) => !a.archived).map((a) => [a.id, a.currency]));
+  const fx = new Map<string, number>();
+  const balances = new Map<string, number>();
+  const sorted = entries.map((entry) => ({ entry, time: new Date(entry.occurredAt).getTime() }))
+    .sort((a, b) => a.time - b.time);
   const friends = new Map<string, number>();
-  let cash = 0;
   let owed = 0;
   let i = 0;
   return [...points]
     .map((p, idx) => ({ p, idx }))
     .sort((a, b) => a.p.getTime() - b.p.getTime())
     .map(({ p, idx }) => {
-      while (i < sorted.length && new Date(sorted[i].occurredAt).getTime() <= p.getTime()) {
-        const e = sorted[i++];
-        for (const [id, d] of accountDeltas(e)) cash += d * (live.get(id) ?? 0);
+      while (i < sorted.length && sorted[i].time <= p.getTime()) {
+        const { entry: e } = sorted[i++];
+        if (e.currency !== 'HKD' && e.fxRate > 0) fx.set(e.currency, e.fxRate);
+        for (const [id, d] of accountDeltas(e)) {
+          const currency = live.get(id);
+          if (currency) balances.set(currency, (balances.get(currency) ?? 0) + d);
+        }
         for (const [id, d] of friendDeltas(e)) {
           const before = friends.get(id) ?? 0;
           const after = before + d;
@@ -183,6 +188,8 @@ export function netWorthSeries(
           owed += Math.max(after, 0) - Math.max(before, 0);
         }
       }
+      let cash = 0;
+      for (const [currency, balance] of balances) cash += balance * (fx.get(currency) ?? 1);
       return { idx, at: p, value: round2(cash + owed) };
     })
     .sort((a, b) => a.idx - b.idx)

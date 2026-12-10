@@ -41,10 +41,10 @@ export const BottomNav: React.FC = () => {
 
   return (
     <nav 
-      className="fixed bottom-0 left-0 w-full bg-white dark:bg-zinc-900 border-t-2 border-black z-50 h-[80px] pb-4 shadow-[0_-4px_0_0_rgba(0,0,0,0.05)]"
+      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg lg:max-w-5xl sm:border-x-2 bg-white dark:bg-zinc-900 border-t-2 border-black z-50 h-[80px] pb-4 shadow-[0_-4px_0_0_rgba(0,0,0,0.05)]"
       aria-label="Main Navigation"
     >
-      <div className="max-w-md mx-auto h-full flex items-center justify-around px-2 relative">
+      <div className="max-w-md lg:max-w-3xl mx-auto h-full flex items-center justify-around px-2 relative">
         <NavItem to="/dashboard" icon={Home} label="Home" isActive={path === '/dashboard'} />
         <NavItem to="/ledger" icon={BookOpen} label="Ledger" isActive={path === '/ledger'} />
         

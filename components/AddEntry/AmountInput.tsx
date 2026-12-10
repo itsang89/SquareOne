@@ -105,12 +105,12 @@ export const AmountInput: React.FC<AmountInputProps> = ({
         type="button"
         onClick={onToggleNumpad}
         aria-label={showNumpad ? 'Hide keypad' : 'Show keypad'}
-        className="w-full flex flex-col items-center justify-center py-5 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm"
+        className="w-full flex flex-col items-center justify-center py-2 sm:py-5 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm"
       >
         <span className="text-xs font-bold uppercase tracking-widest text-gray-600 dark:text-zinc-400">Amount</span>
         <span className="mt-1 flex items-baseline justify-center gap-1.5 px-4 break-all text-black dark:text-zinc-100">
           <span className="text-2xl font-bold text-gray-600 dark:text-zinc-400">{symbol}</span>
-          <span className="text-5xl font-black tracking-tight tabular-nums">{shown}</span>
+          <span className="text-4xl sm:text-5xl font-black tracking-tight tabular-nums">{shown}</span>
         </span>
         {isExpr && result.status === 'valid' && (
           <span className="mt-1 text-sm font-bold text-gray-600 dark:text-zinc-400 tabular-nums">= {formatCurrency(result.value, currency)}</span>
@@ -118,14 +118,14 @@ export const AmountInput: React.FC<AmountInputProps> = ({
       </button>
 
       {showNumpad && (
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
           {keys.map(({ k, label, op, aria }) => (
             <button
               key={k}
               type="button"
               aria-label={aria}
               onClick={() => handleNumpad(k)}
-              className={`h-12 border-2 border-black grid place-items-center text-2xl font-bold text-black dark:text-zinc-100 active:translate-y-0.5 active:shadow-none shadow-neo-sm transition-transform ${
+              className={`h-11 sm:h-12 border-2 border-black grid place-items-center text-2xl font-bold text-black dark:text-zinc-100 active:translate-y-0.5 active:shadow-none shadow-neo-sm transition-transform ${
                 op ? 'bg-neo-bg dark:bg-zinc-800' : 'bg-white dark:bg-zinc-900'
               }`}
             >
@@ -135,7 +135,7 @@ export const AmountInput: React.FC<AmountInputProps> = ({
           <button
             type="button"
             onClick={() => handleNumpad('=')}
-            className="col-span-4 h-12 border-2 border-black bg-neo-yellow text-black font-black uppercase tracking-widest shadow-neo-sm active:translate-y-0.5 active:shadow-none transition-transform"
+            className="col-span-4 h-11 sm:h-12 border-2 border-black bg-neo-yellow text-black font-black uppercase tracking-widest shadow-neo-sm active:translate-y-0.5 active:shadow-none transition-transform"
           >
             {isExpr ? '= Done' : 'Done'}
           </button>

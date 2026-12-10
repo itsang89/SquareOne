@@ -1,4 +1,17 @@
 import { evaluateExpression, isCompleteNumericExpression } from './calculator';
+import type { Account, EntryInput } from '../types';
+
+export function transferProblem(
+  accounts: Pick<Account, 'id' | 'currency'>[],
+  entry: Pick<EntryInput, 'accountId' | 'toAccountId' | 'currency'>,
+): string | null {
+  const from = accounts.find((account) => account.id === entry.accountId);
+  const to = accounts.find((account) => account.id === entry.toAccountId);
+  if (!from || !to || from.id === to.id) return 'Pick two different accounts';
+  const currency = entry.currency ?? 'HKD';
+  if (from.currency !== currency || to.currency !== currency) return 'Transfers need two accounts in the same currency';
+  return null;
+}
 
 /**
  * Simple email validation

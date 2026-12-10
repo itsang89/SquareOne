@@ -9,9 +9,16 @@ interface TripFilters {
   categories: string[];
 }
 
+function dayNumber(day: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return NaN;
+  const instant = new Date(day);
+  return Number.isFinite(instant.getTime()) && instant.toISOString().slice(0, 10) === day
+    ? instant.getTime() / 86_400_000 : NaN;
+}
+
 export function tripSummary(entries: Entry[], filters: TripFilters) {
   const { start, end, currency, wallets, categories } = filters;
-  const days = (Date.parse(end) - Date.parse(start)) / 86_400_000 + 1;
+  const days = dayNumber(end) - dayNumber(start) + 1;
   if (!(days > 0)) return null;
   const expenses = entries.filter((entry) => {
     if (entry.currency !== currency || myShare(entry) <= 0) return false;

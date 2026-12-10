@@ -9,8 +9,9 @@ import { DeleteConfirmButton } from '../components/DeleteConfirmButton';
 import { FieldLabel, SELECT_CLASS } from '../components/Chip';
 import { useAppContext } from '../context/AppContext';
 import { useToast } from '../components/ToastContext';
-import { localDay, round2 } from '../utils/calculations';
+import { bookedHkd, localDay, round2 } from '../utils/calculations';
 import { latestFx } from '../utils/entryUi';
+import { parseEntryFxRate } from '../utils/entryFx';
 import { formatCurrency } from '../utils/formatters';
 import type { Cadence, Subscription } from '../types';
 
@@ -22,8 +23,8 @@ export const Subscriptions: React.FC = () => {
   const [editing, setEditing] = useState<Subscription | 'new' | null>(null);
   const [f, setF] = useState({ title: '', amount: '', categoryId: '', accountId: '', rate: '', kind: 'expense' as Subscription['kind'], cadence: 'monthly' as Cadence, nextDate: '' });
 
-  const perMonth = (k: Subscription['kind']) => round2(subscriptions.filter((s) => s.active && s.kind === k).reduce((t, s) => t + s.amount * s.fxRate * PER_MONTH[s.cadence], 0));
-  const cats = categories.filter((c) => c.kind === f.kind && !c.archived);
+  const perMonth = (k: Subscription['kind']) => round2(subscriptions.filter((s) => s.active && s.kind === k).reduce((t, s) => t + bookedHkd(s.amount, s.fxRate) * PER_MONTH[s.cadence], 0));
+  const cats = categories.filter((c) => c.kind === f.kind && (!c.archived || c.id === f.categoryId));
 
   const open = (s: Subscription | 'new') => {
     setEditing(s);
@@ -37,11 +38,14 @@ export const Subscriptions: React.FC = () => {
   };
 
   const amount = Number(f.amount);
-  const currency = accounts.find((a) => a.id === f.accountId)?.currency ?? 'HKD';
-  const fxRate = currency === 'HKD' ? 1 : Number(f.rate);
-  const validRate = /^\d*(?:\.\d{1,6})?$/.test(currency === 'HKD' ? '1' : f.rate) && fxRate > 0 && fxRate < 100_000_000;
+  const original = editing === 'new' ? null : editing;
+  const walletCurrency = accounts.find((a) => a.id === f.accountId)?.currency;
+  const currency = walletCurrency ?? (!f.accountId && original && !original.accountId ? original.currency : 'HKD');
+  const fxRate = currency === 'HKD' ? 1 : parseEntryFxRate(f.rate);
+  const validAmount = /^(?:\d{1,10}(?:\.\d{0,2})?|\.\d{1,2})$/.test(f.amount.trim()) && amount > 0;
   const suggestedRate = currency === 'HKD' ? undefined : latestFx(entries)[currency];
-  const valid = f.title.trim() && Number.isFinite(amount) && amount > 0 && f.nextDate && validRate && (f.kind === 'expense' || f.accountId);
+  const valid = f.title.trim() && validAmount && f.nextDate && fxRate > 0
+    && (f.accountId ? walletCurrency : f.kind === 'expense');
 
   const save = async () => {
     if (!valid || !editing) return;
@@ -50,7 +54,12 @@ export const Subscriptions: React.FC = () => {
       fxRate,
       categoryId: f.categoryId || undefined, accountId: f.accountId || undefined,
     };
-    done(editing === 'new' ? await addSubscription(data) : await updateSubscription(editing.id, data), 'Subscription saved');
+    const result = editing === 'new' ? await addSubscription(data) : await updateSubscription(editing.id, {
+      ...data,
+      // The scheduler can advance the stored date while this editor is open.
+      nextDate: f.nextDate === editing.nextDate ? undefined : f.nextDate,
+    });
+    done(result, 'Subscription saved');
   };
 
   const toggle = async (s: Subscription) => {
@@ -108,7 +117,8 @@ export const Subscriptions: React.FC = () => {
           <option value="expense">Expense</option><option value="income">Income</option>
         </select>
         <NeoInput label="Title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder={f.kind === 'income' ? 'Salary' : 'Netflix'} autoFocus />
-        <NeoInput label="Amount" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^0-9.]/g, '') })} />
+        <NeoInput label="Amount" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })}
+          error={f.amount && !validAmount ? 'Enter a positive amount with up to two decimal places.' : undefined} />
         <FieldLabel>Repeats</FieldLabel>
         <select aria-label="Cadence" className={`${SELECT_CLASS} mb-4`} value={f.cadence} onChange={(e) => setF({ ...f, cadence: e.target.value as Cadence })}>
           <option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option>
@@ -123,7 +133,7 @@ export const Subscriptions: React.FC = () => {
         <FieldLabel>Account</FieldLabel>
         <select aria-label="Account" className={`${SELECT_CLASS} mb-4`} value={f.accountId} onChange={(e) => {
           const accountId = e.target.value;
-          const nextCurrency = accounts.find((a) => a.id === accountId)?.currency ?? 'HKD';
+          const nextCurrency = accounts.find((a) => a.id === accountId)?.currency ?? (!original?.accountId ? original?.currency : undefined) ?? 'HKD';
           setF({ ...f, accountId, rate: nextCurrency === currency ? f.rate : '' });
         }}>
           <option value="">None</option>
@@ -138,8 +148,8 @@ export const Subscriptions: React.FC = () => {
               </button>
             )}
             <p className="mt-2 text-sm font-bold dark:text-zinc-100">
-              {validRate && Number.isFinite(amount) && amount > 0
-                ? `Estimated ${formatCurrency(round2(amount * fxRate))} per bill`
+              {fxRate > 0 && validAmount
+                ? `Estimated ${formatCurrency(bookedHkd(amount, fxRate))} per bill`
                 : 'Enter a positive rate with up to six decimal places.'}
             </p>
           </div>

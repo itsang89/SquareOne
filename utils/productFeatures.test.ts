@@ -27,6 +27,8 @@ it('values inclusive trip expenses at their individual booked rates and excludes
   expect(tripSummary(entries, { ...filters, currency: 'EUR' })?.spend).toBe(20);
   expect(tripSummary(entries, { ...filters, end: '' })).toBeNull();
   expect(tripSummary(entries, { ...filters, end: '2027-01-10' })).toBeNull();
+  expect(tripSummary(entries, { ...filters, end: '2027-02-29' })).toBeNull();
+  expect(tripSummary(entries, { ...filters, end: '10000-01-01' })).toBeNull();
 });
 
 it('projects split-adjusted spending without extrapolating posted recurring bills or counting them twice', () => {
@@ -59,6 +61,19 @@ it('honours subscription anchors across a short month and counts only selected-m
   expect(parseBudget('-220')).toBeNaN();
   expect(parseBudget('1.234')).toBeNaN();
   expect(readBudgets({ rent: 120, meals: '4', ride: -1 })).toEqual({ rent: 120 });
+});
+
+it('rounds a half-cent FX conversion identically before and after a bill posts', () => {
+  const rule: Subscription = {
+    id: 'bill', title: 'Bill', categoryId: 'meals', kind: 'expense', active: true,
+    amount: 0.2, currency: 'GBP', fxRate: 10.675, cadence: 'monthly', nextDate: '2027-01-11',
+  };
+  const posted = expense({ amount: 0.2, fxRate: rule.fxRate, subscriptionId: rule.id });
+  expect(budgetStatus([], [rule], '2027-01-11').get('meals')).toEqual({ spent: 0, due: 2.14, projected: 2.14 });
+  expect(budgetStatus([posted], [rule], '2027-01-11').get('meals')).toEqual({ spent: 2.14, due: 0, projected: 2.14 });
+  expect(tripSummary([posted], {
+    start: '2027-01-11', end: '2027-01-11', currency: 'GBP', wallets: [], categories: [],
+  })?.booked).toBe(2.14);
 });
 
 it('restores valid presets and disables them when the wallet or category can no longer be reused', () => {

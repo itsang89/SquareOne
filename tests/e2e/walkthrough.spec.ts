@@ -8,7 +8,7 @@ const nav = (page: Page, name: string) => page.getByRole('navigation', { name: '
 async function capture(page: Page, info: TestInfo, name: string) {
   await page.mouse.move(0, 0);
   await page.screenshot({
-    path: `docs/exp/after/${info.project.name}/${name}.png`,
+    path: info.outputPath(name + '.png'),
     animations: 'disabled',
   });
 }
@@ -237,9 +237,9 @@ test('seeded screens, entry lifecycle, ledger filters and chart ranges', async (
 
     await nav(page, 'Add entry').click();
     await button(page, 'Friend').click();
-    for (const name of ['Alex Chan', 'Alex Wong']) await expect(button(page, name)).toHaveText(new RegExp(name));
+    for (const name of ['Alex Chan', 'Alex Wong']) await expect(button(page, new RegExp(`^${name} (owes|you owe|settled)`))).toBeVisible();
     await button(page, 'Settle up').click();
-    for (const name of ['Alex Chan', 'Alex Wong']) await expect(button(page, name)).toHaveText(new RegExp(name));
+    for (const name of ['Alex Chan', 'Alex Wong']) await expect(button(page, new RegExp(`^${name} (owes|settled)`))).toBeVisible();
   } finally {
     await info.attach('browser-errors', { body: JSON.stringify(errors, null, 2), contentType: 'application/json' });
     expect(errors, 'Browser console errors and uncaught exceptions').toEqual([]);

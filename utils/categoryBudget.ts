@@ -1,5 +1,5 @@
 import type { Entry, Subscription } from '../types';
-import { localDay, myExpense, round2 } from './calculations';
+import { bookedHkd, localDay, myExpense, round2 } from './calculations';
 
 export function parseBudget(text: string) {
   return /^\d{1,10}(\.\d{1,2})?$/.test(text.trim()) ? Number(text) : NaN;
@@ -63,7 +63,7 @@ export function budgetStatus(entries: Entry[], subscriptions: Subscription[], to
   for (const rule of subscriptions) {
     if (!rule.active || rule.kind !== 'expense' || !rule.categoryId) continue;
     for (const day of dueThisMonth(rule, monthStart, monthEnd)) {
-      if (!posted.has(rule.id + ':' + day)) row(rule.categoryId).due += round2(rule.amount * rule.fxRate);
+      if (!posted.has(rule.id + ':' + day)) row(rule.categoryId).due += bookedHkd(rule.amount, rule.fxRate);
     }
   }
   return new Map([...rows].map(([id, { spent, discretionary, bookedAhead, recurringAhead, due }]) => [id, {

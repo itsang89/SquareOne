@@ -10,17 +10,25 @@ if (new URLSearchParams(location.search).has('featureFixtures')) {
   tables.entries.push(
     {
       ...gbpExpense, id: 'exeter-groceries', title: 'Exeter groceries', amount: 60, fx_rate: 10,
-      category_id: 'groceries', occurred_at: '2027-01-11T04:00:00Z',
+      category_id: 'groceries', occurred_at: '2027-01-10T23:30:00Z',
     },
     {
       ...gbpExpense, id: 'exeter-lunch', title: 'Exeter campus lunch', amount: 24, fx_rate: 11,
       category_id: 'food', occurred_at: '2027-01-12T04:00:00Z',
       entry_shares: [{ friend_id: 'alex-chan', amount: 12 }],
     },
+    {
+      ...gbpExpense, id: 'exeter-cash', title: 'Exeter cash lunch', amount: 5, fx_rate: 10,
+      account_id: null, category_id: 'food', occurred_at: '2027-01-12T04:00:00Z',
+    },
   );
   tables.subscriptions.push({
     ...gbpExpense, id: 'meal-plan', title: 'Campus meal plan', amount: 10, fx_rate: 11,
     category_id: 'food', next_date: '2026-12-15', cadence: 'monthly', active: true,
+  });
+  tables.subscriptions.push({
+    ...gbpExpense, id: 'walletless', title: 'Walletless GBP bill', amount: 10, fx_rate: 11,
+    account_id: null, next_date: '2026-12-15', cadence: 'monthly', active: false,
   });
 }
 if (new URLSearchParams(location.search).has('largeHistory')) {

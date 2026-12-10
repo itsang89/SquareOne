@@ -17,3 +17,8 @@
 - Charts now includes Exeter trip spending at booked FX and current-month category budgets with a recurring-bill forecast.
 - Add Entry supports named expense presets and shows the date and FX next to Save. Budget limits and presets are per-user browser preferences.
 - See [feature guide](docs/exp/FEATURES.md) and [mobile and desktop captures](docs/exp/features/). The fake Chrome fixtures run only in mock mode.
+
+## Stage 3-S4
+
+- Independently reviewed the full non-PNG branch diff. Fixed booked FX rounding, subscription edit regressions, stale preferences, date validation and friend button accessibility.
+- See [review and ranked judgment calls](EXP_REVIEW.md). Chrome coverage includes Hong Kong and UK device calendars and saves new captures under `test-results/`.

@@ -121,6 +121,16 @@ describe('accounts and net worth', () => {
     const points = [new Date(2026, 0, 4), new Date(2026, 0, 2)];
     expect(netWorthSeries([gbp], es, points).map(({ value }) => value)).toEqual([990, 1000]);
   });
+  it('chooses the same rate as the ledger ordering when timestamps tie', () => {
+    const gbp = acct('wise', { currency: 'GBP' });
+    const common = { kind: 'income' as const, amount: 10, currency: 'GBP', accountId: gbp.id, occurredAt: at(2026, 1, 1) };
+    const entries = [
+      entry({ ...common, id: 'a', fxRate: 10 }),
+      entry({ ...common, id: 'b', fxRate: 11 }),
+    ];
+    expect(netWorthSeries([gbp], entries, [new Date(at(2026, 1, 2))])[0].value).toBe(200);
+    expect(netWorthSeries([gbp], [...entries].reverse(), [new Date(at(2026, 1, 2))])[0].value).toBe(200);
+  });
 });
 
 describe('stats', () => {

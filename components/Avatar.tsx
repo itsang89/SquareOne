@@ -6,6 +6,7 @@ interface AvatarProps {
   alt: string;
   size?: AvatarSize;
   className?: string;
+  decorative?: boolean;
 }
 
 const SIZES: Record<AvatarSize, string> = {
@@ -20,11 +21,13 @@ export const Avatar: React.FC<AvatarProps> = ({
   alt,
   size = 'md',
   className = '',
+  decorative = false,
 }) => {
   const [hasError, setHasError] = useState(false);
 
   return (
     <div
+      aria-hidden={decorative || undefined}
       className={`relative shrink-0 ${SIZES[size]} rounded-full border-2 border-black overflow-hidden bg-gray-200 dark:bg-zinc-800 ${className}`}
     >
       {hasError || !src ? (

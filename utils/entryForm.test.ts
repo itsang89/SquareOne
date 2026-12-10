@@ -19,6 +19,7 @@ describe('settlementAmount', () => {
     expect(offsetAmount(settlementAmount(1, 7.8), 7.8)).toBe(0.94);
     expect(settlementAmount(0.04, 7.8)).toBe(0);
     expect(settlementAmount(1, 1.005)).toBe(0.99);
+    expect(settlementAmount(2.13, 10.675)).toBe(0.19);
     expect(settlementAmount(-1, 7.8)).toBe(0);
     expect(settlementAmount(0.01 + 0.06, 1)).toBe(0.07); // editing a repayment re-adds it as a float
   });
@@ -28,6 +29,7 @@ describe('offsetAmount', () => {
   it('preserves the HKD value when removing a foreign account', () => {
     expect(offsetAmount(12.82, 7.8)).toBe(100);
     expect(offsetAmount(100, 1)).toBe(100);
+    expect(offsetAmount(0.20, 10.675)).toBe(2.14);
   });
 });
 

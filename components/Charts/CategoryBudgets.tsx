@@ -10,7 +10,8 @@ import { NeoCard } from '../NeoCard';
 import { NeoInput } from '../NeoInput';
 
 function BudgetEditor({ name, amount, save }: { name: string; amount?: number; save: (value: number) => boolean }) {
-  const [text, setText] = useState(amount?.toString() ?? '');
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? amount?.toString() ?? '';
   const [status, setStatus] = useState('');
   return (
     <form className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2" onSubmit={(event) => {
@@ -20,10 +21,15 @@ function BudgetEditor({ name, amount, save }: { name: string; amount?: number; s
         setStatus('Enter a valid HKD amount with up to two decimal places.');
         return;
       }
-      setStatus(save(value) ? (value ? 'Budget saved' : 'Budget removed') : 'Browser storage is unavailable.');
+      if (save(value)) {
+        setDraft(null);
+        setStatus(value ? 'Budget saved' : 'Budget removed');
+      } else {
+        setStatus('Browser storage is unavailable.');
+      }
     }}>
       <NeoInput label="Limit (HKD)" aria-label={name + ' monthly budget (HKD)'} inputMode="decimal"
-        value={text} onChange={(event) => { setText(event.target.value); setStatus(''); }} />
+        value={text} onChange={(event) => { setDraft(event.target.value); setStatus(''); }} />
       <NeoButton className="mt-6 !px-3" type="submit">Save budget</NeoButton>
       {status && <p role="status" className="col-span-2 text-sm">{status}</p>}
     </form>
@@ -59,12 +65,12 @@ function BudgetContent({ userId }: { userId: string }) {
             return (
               <NeoCard key={id}>
                 <h3 className="mb-3 text-lg font-black">{name}</h3>
-                <BudgetEditor name={name} amount={amount} save={(value) => {
-                  const next = { ...budgets };
+                <BudgetEditor name={name} amount={amount} save={(value) => saveBudgets((previous) => {
+                  const next = { ...previous };
                   if (value) next[id] = value;
                   else delete next[id];
-                  return saveBudgets(next);
-                }} />
+                  return next;
+                })} />
                 <dl className="space-y-1 text-sm">
                   {[
                     ['Spent', formatCurrency(spent)],

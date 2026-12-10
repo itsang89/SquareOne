@@ -261,11 +261,11 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
       showError('Use a title of 1–60 characters and an active wallet and category');
       return;
     }
-    const existing = pinned.findIndex((previous) => samePresetName(previous.title, item.title));
-    const next = [...pinned];
-    if (existing < 0) next.push(item);
-    else next[existing] = item;
-    if (savePinned(next)) success('Preset pinned');
+    if (savePinned((previous) => {
+      const existing = previous.findIndex((preset) => samePresetName(preset.title, item.title));
+      if (existing < 0) return [...previous, item];
+      return previous.map((preset, index) => index === existing ? item : preset);
+    })) success('Preset pinned');
     else showError('Could not save preset', 'Browser storage is unavailable.');
   };
   const applyPinned = (item: ExpensePreset) => {
@@ -274,6 +274,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     setShowNumpad(false);
     setCategoryId(item.categoryId);
     pickAccount(item.accountId);
+    setFx(undefined);
     setTitle(item.title);
   };
   const fxReview = currency === 'HKD' ? 'HKD · no conversion'
@@ -377,7 +378,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
           <section aria-label="Pinned presets">
             <FieldLabel>Pinned presets</FieldLabel>
             <ul className="flex flex-wrap gap-2">
-              {pinned.map((item, index) => (
+              {pinned.map((item) => (
                 <li key={item.title} className="inline-flex max-w-full border-2 border-black bg-neo-purple text-black shadow-neo-sm">
                   <button type="button" className="min-h-10 min-w-0 truncate px-2 text-sm font-bold disabled:opacity-50"
                     disabled={!presetAvailable(item, accounts, categories)} onClick={() => applyPinned(item)}>
@@ -385,7 +386,9 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
                   </button>
                   <button type="button" aria-label={`Unpin ${item.title}`} className="min-w-10 border-l-2 border-black grid place-items-center"
                     onClick={() => {
-                      if (!savePinned(pinned.filter((_, i) => i !== index))) showError('Could not unpin preset');
+                      if (!savePinned((previous) => previous.filter((preset) => !samePresetName(preset.title, item.title)))) {
+                        showError('Could not unpin preset');
+                      }
                     }}>
                     <X size={16} aria-hidden="true" />
                   </button>
@@ -435,8 +438,8 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
             <FieldLabel>Who paid you back?</FieldLabel>
             <div className="flex flex-wrap gap-2">
               {owing.map((f) => (
-                <Chip key={f.id} active={f.id === friendId} onClick={() => setFriendId(f.id)} ariaLabel={f.name} className="max-w-full" color="bg-neo-yellow">
-                  <Avatar src={f.avatar} alt={f.name} size="sm" />
+                <Chip key={f.id} active={f.id === friendId} onClick={() => setFriendId(f.id)} className="max-w-full" color="bg-neo-yellow">
+                  <Avatar src={f.avatar} alt={f.name} size="sm" decorative />
                   <span className="min-w-0 break-words text-left leading-tight">{f.name}
                     <span className={`block text-[10px] ${f.balance > 0 ? 'text-neo-greenDark' : 'text-gray-600'}`}>
                       {f.balance > 0 ? `owes ${formatCurrency(f.balance)}` : 'settled'}
@@ -491,8 +494,8 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
               <FieldLabel>Which friend paid?</FieldLabel>
               <div className="flex flex-wrap gap-2">
                 {owing.map((f) => (
-                  <Chip key={f.id} active={f.id === friendId} onClick={() => setFriendId(f.id)} ariaLabel={f.name} className="max-w-full" color="bg-neo-orange">
-                    <Avatar src={f.avatar} alt={f.name} size="sm" />
+                  <Chip key={f.id} active={f.id === friendId} onClick={() => setFriendId(f.id)} className="max-w-full" color="bg-neo-orange">
+                    <Avatar src={f.avatar} alt={f.name} size="sm" decorative />
                     <span className="min-w-0 break-words text-left leading-tight">{f.name}
                       <span className={`block text-[10px] ${f.balance > 0 ? 'text-neo-greenDark' : f.balance < 0 ? 'text-neo-danger' : 'text-gray-600'}`}>
                         {f.balance > 0 ? `owes ${formatCurrency(f.balance)}` : f.balance < 0 ? `you owe ${formatCurrency(Math.abs(f.balance))}` : 'settled'}

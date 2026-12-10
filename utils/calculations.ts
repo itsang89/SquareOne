@@ -11,6 +11,14 @@ import type { Account, Category, CategoryKind, Entry } from '../types';
 
 export const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 
+/** Convert a booked two-decimal amount at a six-decimal rate, rounding once to HKD cents. */
+export function bookedHkd(amount: number, fxRate: number): number {
+  if (!Number.isFinite(amount) || !Number.isFinite(fxRate)) return round2(amount * fxRate);
+  const cents = BigInt(Math.round(Math.abs(amount) * 100));
+  const rateMicros = BigInt(Math.round(fxRate * 1_000_000));
+  return Math.sign(amount) * Number((cents * rateMicros + 500_000n) / 1_000_000n) / 100;
+}
+
 const pad = (n: number) => String(n).padStart(2, '0');
 export const localDay = (iso: string): string => {
   const d = new Date(iso);
@@ -51,10 +59,10 @@ export const sharesTotal = (e: Entry): number => round2(e.shares.reduce((s, x) =
 export const myShare = (e: Entry): number => (e.kind === 'expense' ? round2(e.amount - sharesTotal(e)) : 0);
 
 /** My own cost of an expense in HKD (what stats show). 0 for non-expenses. */
-export const myExpense = (e: Entry): number => round2(myShare(e) * e.fxRate);
+export const myExpense = (e: Entry): number => bookedHkd(myShare(e), e.fxRate);
 
 /** Income in HKD. 0 for non-income. */
-export const incomeAmount = (e: Entry): number => (e.kind === 'income' ? round2(e.amount * e.fxRate) : 0);
+export const incomeAmount = (e: Entry): number => (e.kind === 'income' ? bookedHkd(e.amount, e.fxRate) : 0);
 
 /** Account movements an entry causes: [accountId, signed delta in account currency]. */
 export function accountDeltas(e: Entry): [string, number][] {
@@ -78,10 +86,10 @@ export function accountDeltas(e: Entry): [string, number][] {
 /** Friend balance movements an entry causes: [friendId, signed delta in HKD (amount × fxRate, rounded per share)]. */
 export function friendDeltas(e: Entry): [string, number][] {
   if (e.kind === 'expense') {
-    if (e.friendId) return [[e.friendId, -round2(e.amount * e.fxRate)]];
-    return e.shares.map((s) => [s.friendId, round2(s.amount * e.fxRate)]);
+    if (e.friendId) return [[e.friendId, -bookedHkd(e.amount, e.fxRate)]];
+    return e.shares.map((s) => [s.friendId, bookedHkd(s.amount, e.fxRate)]);
   }
-  if (e.kind === 'settlement' && e.friendId) return [[e.friendId, -round2(e.amount * e.fxRate)]];
+  if (e.kind === 'settlement' && e.friendId) return [[e.friendId, -bookedHkd(e.amount, e.fxRate)]];
   return [];
 }
 
@@ -166,7 +174,7 @@ export function netWorthSeries(
   const fx = new Map<string, number>();
   const balances = new Map<string, number>();
   const sorted = entries.map((entry) => ({ entry, time: new Date(entry.occurredAt).getTime() }))
-    .sort((a, b) => a.time - b.time);
+    .sort((a, b) => a.time - b.time || b.entry.id.localeCompare(a.entry.id));
   const friends = new Map<string, number>();
   let owed = 0;
   let i = 0;

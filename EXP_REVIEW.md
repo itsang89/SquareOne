@@ -1,0 +1,28 @@
+# SquareOne Stage 3-S4 independent review
+
+Reviewed `git diff main...exp/product-upgrade` before the review fixes, excluding PNGs. Checked the UI write paths, calculations, cache and outbox, database contracts, mock wiring and assertions. Browser tests used fake data and loopback endpoints.
+
+## Fixed and covered
+
+- **Booked FX rounded down at some exact half cents.** £0.20 at 10.675 is HK$2.135 and rounds to HK$2.14. Integer cents and rate millionths now give the same value in spending, recurring forecasts and friend balances. The regression checks the forecast before and after posting, the trip total and the settlement preview. `utils/calculations.ts:15`
+- **Subscription edits could change the currency of an existing walletless GBP bill or restore a pre-cron due date.** Kept the saved currency for walletless rules, omitted an untouched date from the update, and enforced the database amount precision at the form. The browser test advances the next date while the editor is open and checks the persisted currency, rate and date after saving. `screens/Subscriptions.tsx:40`
+- **Stale tabs could overwrite unrelated budget or preset edits.** Saves apply the requested change to the latest stored value, and other open tabs update their controls while keeping unsubmitted drafts. A two-tab Chrome test verifies both budgets survive reload. Preset reuse also clears the draft FX override, which previously survived a same-currency preset change. `hooks/useLocalPreference.ts:12`, `screens/AddEntry.tsx:272`
+- **Equal-time entries selected conflicting FX rates in Wallet and Charts.** The chart uses the same timestamp and ID precedence as the ledger, including when input order changes. `utils/calculations.ts:175`
+- **Date normalization accepted impossible trip dates, and the wallet-filter test could pass if the filter did nothing.** Added strict date validation, an in-range GBP purchase outside the selected wallet, and a UTC timestamp that falls on different dates for Hong Kong and London. The UK run also checks inclusive day counting across the March clock change. `utils/tripSummary.ts:12`, `tests/e2e/features.spec.ts:37`
+- **Friend payment and settlement buttons hid balance context from assistive technology.** The visible name and balance now form the accessible name, and decorative avatars keep their initials. The walkthrough finds each button by the accessible name including its balance context. `screens/AddEntry.tsx:441`, `screens/AddEntry.tsx:497`
+
+## Ranked judgment calls
+
+1. **Medium · Recurrence identity in budget deduplication.** Moving a posted recurring entry to another date while a rule still projects the original occurrence can make both count. The forecast matches subscription ID and calendar day. The posting job has a deterministic request ID, but treating the original scheduled date as authoritative in budgets would require deciding how edited and moved entries should count. Prior-month backlog is deliberately outside the month forecast. `utils/categoryBudget.ts:45`, `supabase/migrations/20261121900000_subscription_income.sql:22`
+2. **Medium · Browser preference durability.** Browser storage can be cleared and simultaneous saves from two processes still lack an atomic compare-and-swap. The feature guide defines budgets and presets as per-user, browser-local preferences. Server sync and backup would extend that contract. `hooks/useLocalPreference.ts:24`, `docs/exp/FEATURES.md:15`
+3. **Medium · Cash valuation without a booked quote.** Historical Charts and Wallet default a missing quote to 1 HKD per currency unit. This can materially understate or overstate a foreign account with no matching quote, such as one holding imported legacy data. Choosing an unavailable-value treatment or a new quote source changes the valuation contract. `utils/calculations.ts:154`, `utils/calculations.ts:200`
+4. **Low · Travel day semantics.** Trip totals use the viewer’s device calendar, as the ledger does. Changing the device from HK to UK can move a boundary purchase into or out of the same selected range. A fixed trip timezone would make results portable but can disagree with Ledger. `utils/tripSummary.ts:25`
+5. **Low · Tiny equal splits.** All friends receive the same rounded amount and the payer absorbs the difference. Very small bills may reject a split that could be allocated with unequal pennies. A penny-distribution policy needs to stay consistent across the client and agent. `utils/entryUi.ts:43`, `screens/AddEntry.tsx:156`
+6. **Low · Overview controls and navigation.** Switching to Trip or Budgets unmounts the overview and resets its period and chart type when revisited. The pre-existing chart tab roles also lack arrow-key navigation. Decide whether selections belong in the URL and whether the existing controls should be tabs or pressed buttons. `screens/Charts.tsx:41`, `screens/Charts.tsx:112`
+
+## Verification
+
+The mock exercises UI calculations, an in-memory write path and simulated realtime callbacks. Database policies, actual realtime delivery and the cron job were inspected in source. Screenshots from reruns go to ignored `test-results/` directories, preserving the checked-in comparison images.
+
+- Typecheck, lint, Vitest (102 tests), production build and Playwright (16 Chrome tests) passed. Lint reported seven existing warnings. The mock walkthroughs reported zero browser console errors or uncaught exceptions.
+- A recursive PowerShell `Select-String` scan of all 44 files in `dist` found zero matches for mock imports, auth tokens, fixture switches, identities and sample records. The production build used loopback placeholder configuration. An explicit build in mock mode was rejected by the development-only guard.

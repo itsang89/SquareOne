@@ -16,10 +16,12 @@ function dayNumber(day: string) {
     ? instant.getTime() / 86_400_000 : NaN;
 }
 
-export function tripSummary(entries: Entry[], filters: TripFilters) {
+export function tripSummary(entries: Entry[], filters: TripFilters, today = localDay(new Date().toISOString())) {
   const { start, end, currency, wallets, categories } = filters;
   const days = dayNumber(end) - dayNumber(start) + 1;
   if (!(days > 0)) return null;
+  // Mid-trip, average over the days so far; before or after the trip, over the whole range.
+  const elapsed = today >= start && today <= end ? dayNumber(today) - dayNumber(start) + 1 : days;
   const expenses = entries.filter((entry) => {
     if (entry.currency !== currency || myShare(entry) <= 0) return false;
     const day = localDay(entry.occurredAt);
@@ -29,5 +31,5 @@ export function tripSummary(entries: Entry[], filters: TripFilters) {
   });
   const spend = round2(expenses.reduce((sum, entry) => sum + myShare(entry), 0));
   const booked = round2(expenses.reduce((sum, entry) => sum + myExpense(entry), 0));
-  return { expenses, spend, booked, days, daily: round2(spend / days), top: totalsByCategory(expenses, 'expense').slice(0, 5) };
+  return { expenses, spend, booked, days, elapsed, daily: round2(spend / elapsed), top: totalsByCategory(expenses, 'expense').slice(0, 5) };
 }

@@ -51,6 +51,9 @@ test('Exeter trip shows booked FX and supports wallet, category and date filters
   await expect(page.getByText('£12.00', { exact: true })).toBeVisible();
   await page.getByLabel('End date').fill('2027-01-11');
   await expect(page.getByText('No matching GBP expenses.')).toBeVisible();
+  await page.getByLabel('Start date').fill('2026-12-01');
+  await page.getByLabel('End date').fill('2026-12-31');
+  await expect(page.getByText('Daily average · day 10 of 31', { exact: true })).toBeVisible();
   await button(page, /Exeter/).click();
   await page.getByText('Categories · All', { exact: true }).click();
   await page.getByText('Booked rates by entry', { exact: true }).click();

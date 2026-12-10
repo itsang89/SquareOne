@@ -73,10 +73,10 @@ export function TripSummary() {
               <div><dt className="text-sm font-bold">{currency} spend</dt><dd className="text-2xl font-black">{formatCurrency(result.spend, currency)}</dd></div>
               <div><dt className="text-sm font-bold">Booked HKD</dt><dd className="text-2xl font-black">{formatCurrency(result.booked)}</dd></div>
               <div className="col-span-2 flex flex-wrap items-baseline justify-between gap-x-2 border-t border-black pt-2 sm:col-span-1 sm:block sm:border-0 sm:p-0">
-                <dt className="text-sm font-bold">Daily average · {result.days} days</dt><dd className="text-2xl font-black">{formatCurrency(result.daily, currency)}</dd>
+                <dt className="text-sm font-bold">Daily average · {result.elapsed < result.days ? `day ${result.elapsed} of ${result.days}` : `${result.days} days`}</dt><dd className="text-2xl font-black">{formatCurrency(result.daily, currency)}</dd>
               </div>
             </dl>
-            <p className="text-sm">Your share of expenses. Booked HKD uses the rate saved on each entry. The average includes every selected day.</p>
+            <p className="text-sm">Your share of expenses. Booked HKD uses the rate saved on each entry. During the trip, the average covers the days so far.</p>
             {result.expenses.length ? (
               <>
                 <h3 className="font-black uppercase">Top categories · booked HKD</h3>

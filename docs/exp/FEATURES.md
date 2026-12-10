@@ -4,7 +4,7 @@
 
 Open **Charts → Trip / FX**. The Exeter shortcut sets January 11 through June 11, 2027 and GBP. Change either date, choose a foreign currency found in your wallets or entries, and select any number of wallets or expense categories. An empty filter includes all options.
 
-The summary shows your share of expenses in that currency, the booked HKD total, the daily average over the inclusive date range, and the five biggest categories by booked HKD. Expand **Booked rates by entry** to inspect the entry dates and rates behind the total. This keeps exchange spending comparable with the ledger. Amounts in different currencies stay in separate views. SquareOne stores the rate on each entry, so the view can show the rate used but cannot identify its original provider or quote date. It does not value wallet balances.
+The summary shows your share of expenses in that currency, the booked HKD total, the daily average (over the days so far while the trip is in progress, otherwise the whole inclusive range), and the five biggest categories by booked HKD. Expand **Booked rates by entry** to inspect the entry dates and rates behind the total. This keeps exchange spending comparable with the ledger. Amounts in different currencies stay in separate views. SquareOne stores the rate on each entry, so the view can show the rate used but cannot identify its original provider or quote date. It does not value wallet balances.
 
 ## Category budgets
 

@@ -22,3 +22,8 @@
 
 - Independently reviewed the full non-PNG branch diff. Fixed booked FX rounding, subscription edit regressions, stale preferences, date validation and friend button accessibility.
 - See [review and ranked judgment calls](EXP_REVIEW.md). Chrome coverage includes Hong Kong and UK device calendars and saves new captures under `test-results/`.
+
+## Stage 3-S5
+
+- Product/UX pass on all before/after and feature screenshots. Fixes hold up with no visual regressions. Budgets UI is busy; follow-ups are listed in [EXP_REPORT.md](EXP_REPORT.md).
+- Fixed the Trip daily average to use elapsed days mid-trip, with a Vitest and an e2e check. Final gates are green: 103 Vitest tests, build, and 16 of 16 Playwright tests.

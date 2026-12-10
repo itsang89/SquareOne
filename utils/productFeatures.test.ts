@@ -86,3 +86,11 @@ it('restores valid presets and disables them when the wallet or category can no 
   expect(presetAvailable(item, [account], [{ ...category, archived: true }])).toBe(false);
   expect(samePresetName(item.title, ' CAMPUS LUNCH ')).toBe(true);
 });
+
+it('averages an in-progress trip over the days elapsed so far', () => {
+  const filters = { start: '2027-01-11', end: '2027-06-11', currency: 'GBP', wallets: [], categories: [] };
+  const entries = [expense(), expense({ id: 'b', occurredAt: at('2027-01-20') })];
+  expect(tripSummary(entries, filters, '2027-01-20')).toMatchObject({ spend: 40, days: 152, elapsed: 10, daily: 4 });
+  expect(tripSummary(entries, filters, '2027-07-01')).toMatchObject({ elapsed: 152, daily: 0.26 });
+  expect(tripSummary(entries, filters, '2026-12-10')).toMatchObject({ elapsed: 152, daily: 0.26 });
+});

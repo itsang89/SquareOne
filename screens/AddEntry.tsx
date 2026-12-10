@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarDays, CopyPlus } from 'lucide-react';
+import { ArrowLeft, CalendarDays, CopyPlus, X } from 'lucide-react';
 import { NeoButton } from '../components/NeoButton';
 import { NeoModal } from '../components/NeoModal';
 import { NeoInput } from '../components/NeoInput';
@@ -24,6 +24,8 @@ import { offsetAmount, recentEntryTemplates, settlementAmount } from '../utils/e
 import { categoriesByUse, dayLabel, dayToIso, KIND_LABEL, lastUsedAccountId, latestFx, splitEqual, tooSmallToSplit } from '../utils/entryUi';
 import { formatCurrency } from '../utils/formatters';
 import { PRESET_AVATARS } from '../constants';
+import { useLocalPreference } from '../hooks/useLocalPreference';
+import { presetAvailable, readPresets, samePresetName, type ExpensePreset } from '../utils/expensePresets';
 import type { Entry, EntryKind } from '../types';
 
 const KINDS: { kind: EntryKind; color: string }[] = [
@@ -41,6 +43,7 @@ export const AddEntry: React.FC = () => {
   const { entries, loading } = useAppContext();
   const entry = id ? entries.find((e) => e.id === id) : undefined;
   const loc = useLocation();
+  const { user } = useAuth();
   if (id && !entry) {
     return loading ? <FullPageLoading /> : (
       <div className="min-h-screen grid place-items-center p-6">
@@ -49,7 +52,7 @@ export const AddEntry: React.FC = () => {
     );
   }
   // Remount per entry and per navigation: jumping from a dirty New entry to an existing one must not carry the draft.
-  return <EntryForm key={`${entry?.id ?? 'new'}:${loc.key}`} entry={entry} />;
+  return <EntryForm key={`${user?.id}:${entry?.id ?? 'new'}:${loc.key}`} entry={entry} />;
 };
 
 const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
@@ -59,6 +62,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   const { user } = useAuth();
   const { entries, accounts, categories, friends, addEntry, updateEntry, deleteEntry, restoreEntry, addCategory, addFriend, isProcessing } = useAppContext();
   const { success, show, error: showError } = useToast();
+  const [pinned, savePinned] = useLocalPreference('squareone:expense-presets:' + user?.id, readPresets);
 
   const source = entry ?? entries.find((e) => e.id === preset.templateId);
   const [kind, setKind] = useState<EntryKind>(source?.kind ?? preset.kind ?? 'expense');
@@ -248,6 +252,34 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   const recent = !entry && !dirty && !preset.friendId && !preset.splitFriendId && !preset.paidByFriendId && !preset.kind
     ? recentEntryTemplates(entries) : [];
   const repeat = (source: Entry, replace = false) => void nav('/add', { replace, state: { templateId: source.id } });
+  const showPresets = !!user && !entry && kind === 'expense' && !isFriendPaid && !splitOn
+    && !preset.friendId && !preset.splitFriendId && !preset.paidByFriendId && !preset.kind;
+  const pin = () => {
+    if (!showPresets || !categoryId || !account || total <= 0) return;
+    const item: ExpensePreset = { title: title.trim(), amount: total, currency, accountId: account.id, categoryId };
+    if (!item.title || item.title.length > 60 || !presetAvailable(item, accounts, categories)) {
+      showError('Use a title of 1–60 characters and an active wallet and category');
+      return;
+    }
+    const existing = pinned.findIndex((previous) => samePresetName(previous.title, item.title));
+    const next = [...pinned];
+    if (existing < 0) next.push(item);
+    else next[existing] = item;
+    if (savePinned(next)) success('Preset pinned');
+    else showError('Could not save preset', 'Browser storage is unavailable.');
+  };
+  const applyPinned = (item: ExpensePreset) => {
+    setAmount(String(item.amount));
+    setAmountAuto(false);
+    setShowNumpad(false);
+    setCategoryId(item.categoryId);
+    pickAccount(item.accountId);
+    setTitle(item.title);
+  };
+  const fxReview = currency === 'HKD' ? 'HKD · no conversion'
+    : lookingUpFx ? `${currency} → HKD · looking up rate…`
+    : !fxRate ? `${currency} → HKD · rate required`
+    : `1 ${currency} = ${fxRate} HKD ${fxLabel ?? (savedFx && fxDraft === undefined ? '(booked)' : '(manual)')}`;
 
   const save = async () => {
     if (problem) return;
@@ -341,6 +373,27 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
       </header>
 
       <main className="p-4 sm:p-5 space-y-3 sm:space-y-6 max-w-md mx-auto">
+        {showPresets && pinned.length > 0 && (
+          <section aria-label="Pinned presets">
+            <FieldLabel>Pinned presets</FieldLabel>
+            <ul className="flex flex-wrap gap-2">
+              {pinned.map((item, index) => (
+                <li key={item.title} className="inline-flex max-w-full border-2 border-black bg-neo-purple text-black shadow-neo-sm">
+                  <button type="button" className="min-h-10 min-w-0 truncate px-2 text-sm font-bold disabled:opacity-50"
+                    disabled={!presetAvailable(item, accounts, categories)} onClick={() => applyPinned(item)}>
+                    {item.title}
+                  </button>
+                  <button type="button" aria-label={`Unpin ${item.title}`} className="min-w-10 border-l-2 border-black grid place-items-center"
+                    onClick={() => {
+                      if (!savePinned(pinned.filter((_, i) => i !== index))) showError('Could not unpin preset');
+                    }}>
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {recent.length > 0 && (
           // One swipeable line so the form stays near the top; hidden once you start typing.
           <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5" aria-label="Recent entries">
@@ -544,6 +597,13 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
         <div>
           <FieldLabel>Title (optional)</FieldLabel>
           <NeoInput aria-label="Title" placeholder={defaultTitle} value={title} onChange={(e) => setTitle(e.target.value)} />
+          {showPresets && (
+            <button type="button" onClick={pin}
+              disabled={!title.trim() || !category || !account || total <= 0}
+              className="mb-3 min-h-10 border-2 border-black bg-neo-purple px-3 text-sm font-bold text-black shadow-neo-sm disabled:opacity-50">
+              Pin expense preset
+            </button>
+          )}
           <FieldLabel>Note</FieldLabel>
           <NeoInput aria-label="Note" placeholder="Anything to remember" value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
@@ -565,6 +625,10 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
 
       <div className="fixed bottom-0 inset-x-0 z-40 bg-neo-bg dark:bg-zinc-950 border-t-2 border-black p-4">
         <div className="max-w-md mx-auto">
+          <p aria-label="Date and FX check" className="mb-2 flex flex-wrap justify-center gap-x-3 text-center text-xs font-bold dark:text-zinc-100">
+            <time dateTime={day}>{new Date(day + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</time>
+            <span>{fxReview}</span>
+          </p>
           {problem && <p className="text-xs font-black uppercase text-neo-danger mb-2 text-center">{problem}</p>}
           <NeoButton fullWidth variant="primary" disabled={!!problem} isLoading={isProcessing} onClick={() => void save()}>
             {entry ? 'Save changes' : `Save ${KIND_LABEL[kind].toLowerCase()}`}

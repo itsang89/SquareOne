@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { NeoCard } from '../components/NeoCard';
 import { DataLoadErrorBanner } from '../components/DataLoadErrorBanner';
 import { useAppContext } from '../context/AppContext';
 import { CategoryBreakdown } from '../components/Charts/CategoryBreakdown';
 import { TrendChart } from '../components/Charts/TrendChart';
 import { NetWorthChart, type NWPoint } from '../components/Charts/NetWorthChart';
+import { TripSummary } from '../components/Charts/TripSummary';
+import { CategoryBudgets } from '../components/Charts/CategoryBudgets';
 import {
   dailySeries, monthlySeries, monthRange, netWorthSeries, totalsByCategory, yearRange,
 } from '../utils/calculations';
@@ -16,7 +19,31 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const endOf = (d: Date) => new Date(d.getTime() - 1); // last ms before d
 
 export const Charts: React.FC = () => {
-  const { entries, categories, accounts, loading, error, refetch } = useAppContext();
+  const [params] = useSearchParams();
+  const view = params.get('view');
+  const { loading, error, refetch } = useAppContext();
+  return (
+    <div className="min-h-screen pb-28 bg-neo-bg dark:bg-zinc-950 text-black dark:text-zinc-100">
+      <header className="sticky top-0 z-20 bg-neo-bg/95 dark:bg-zinc-950/95 backdrop-blur-sm border-b-2 border-black px-5 py-4">
+        <h1 className="text-3xl font-black uppercase leading-none">Charts</h1>
+      </header>
+      <DataLoadErrorBanner error={error} loading={loading} onRetry={refetch} />
+      <nav aria-label="Charts views" className="flex flex-wrap gap-2 px-5 pt-4">
+        {[[null, 'Overview'], ['trip', 'Trip / FX'], ['budgets', 'Budgets']].map(([key, label]) => {
+          const active = key === view;
+          return <Link key={label} to={key ? `?view=${key}` : '/charts'} aria-current={active ? 'page' : undefined}
+            className={`border-2 border-black px-3 py-2 text-sm font-bold shadow-neo-sm ${active ? 'bg-neo-yellow text-black' : 'bg-white dark:bg-zinc-900'}`}>
+            {label}
+          </Link>;
+        })}
+      </nav>
+      {view === 'trip' ? <TripSummary /> : view === 'budgets' ? <CategoryBudgets /> : <ChartOverview />}
+    </div>
+  );
+};
+
+function ChartOverview() {
+  const { entries, categories, accounts, loading } = useAppContext();
   const today = new Date();
   const [tab, setTab] = useState<Tab>('expense');
   const [year, setYear] = useState(today.getFullYear());
@@ -59,11 +86,6 @@ export const Charts: React.FC = () => {
   const arrow = 'w-11 h-11 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm flex items-center justify-center active:shadow-neo-pressed disabled:opacity-30 text-black dark:text-zinc-100';
 
   return (
-    <div className="min-h-screen pb-28 bg-neo-bg dark:bg-zinc-950 text-black dark:text-zinc-100">
-      <header className="sticky top-0 z-20 bg-neo-bg/95 dark:bg-zinc-950/95 backdrop-blur-sm border-b-2 border-black px-5 py-4">
-        <h1 className="text-3xl font-black uppercase leading-none">Charts</h1>
-      </header>
-      <DataLoadErrorBanner error={error} loading={loading} onRetry={refetch} />
       <div className="p-5 grid gap-4 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:items-start">
       <div className="min-w-0 space-y-4" role="group" aria-label="Chart controls">
 
@@ -114,6 +136,5 @@ export const Charts: React.FC = () => {
       )}
       </div>
       </div>
-    </div>
   );
-};
+}

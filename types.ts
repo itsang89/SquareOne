@@ -80,10 +80,11 @@ export interface Subscription {
   accountId?: string;
   cadence: Cadence;
   nextDate: string; // YYYY-MM-DD
+  anchorDay?: number;
   active: boolean;
 }
 
-export type SubscriptionInput = Omit<Subscription, 'id' | 'fxRate' | 'currency' | 'active'> &
+export type SubscriptionInput = Omit<Subscription, 'id' | 'fxRate' | 'currency' | 'active' | 'anchorDay'> &
   Partial<Pick<Subscription, 'id' | 'fxRate' | 'currency' | 'active'>>;
 
 export interface ExpenseChartData {

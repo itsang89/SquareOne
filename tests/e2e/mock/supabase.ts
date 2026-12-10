@@ -3,6 +3,26 @@ import { seed, userId, type Row } from './seed';
 
 // One fake database per page load. The app's normal providers and calculations still run.
 const tables = seed();
+if (new URLSearchParams(location.search).has('featureFixtures')) {
+  const gbpExpense = {
+    user_id: userId, kind: 'expense', currency: 'GBP', account_id: 'wise', entry_shares: [],
+  };
+  tables.entries.push(
+    {
+      ...gbpExpense, id: 'exeter-groceries', title: 'Exeter groceries', amount: 60, fx_rate: 10,
+      category_id: 'groceries', occurred_at: '2027-01-11T04:00:00Z',
+    },
+    {
+      ...gbpExpense, id: 'exeter-lunch', title: 'Exeter campus lunch', amount: 24, fx_rate: 11,
+      category_id: 'food', occurred_at: '2027-01-12T04:00:00Z',
+      entry_shares: [{ friend_id: 'alex-chan', amount: 12 }],
+    },
+  );
+  tables.subscriptions.push({
+    ...gbpExpense, id: 'meal-plan', title: 'Campus meal plan', amount: 10, fx_rate: 11,
+    category_id: 'food', next_date: '2026-12-15', cadence: 'monthly', active: true,
+  });
+}
 if (new URLSearchParams(location.search).has('largeHistory')) {
   const template = tables.entries[0];
   for (let i = 0; i < 2100; i++) {

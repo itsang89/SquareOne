@@ -86,7 +86,7 @@ const toCategory = (r: any): Category => ({
 const toSubscription = (r: any): Subscription => ({
   id: r.id, kind: r.kind, title: r.title, amount: num(r.amount), currency: r.currency, fxRate: num(r.fx_rate),
   categoryId: r.category_id ?? undefined, accountId: r.account_id ?? undefined, cadence: r.cadence,
-  nextDate: r.next_date, active: r.active,
+  nextDate: r.next_date, anchorDay: r.anchor_day ?? undefined, active: r.active,
 });
 const toEntry = (r: any): Entry => ({
   id: r.id, kind: r.kind, occurredAt: r.occurred_at, title: r.title, note: r.note ?? undefined,

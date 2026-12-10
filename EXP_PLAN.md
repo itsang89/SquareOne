@@ -11,3 +11,9 @@
 - Closed the seven ranked findings and four engineering findings. See [audit status and regression coverage](EXP_AUDIT.md).
 - Re-ran the mock Chrome walkthrough and saved matching screenshots in [docs/exp/after](docs/exp/after/).
 - Subscription FX uses the accepted rate. Entry edits now read changed rows, with full hydration retained for startup and cascade recovery.
+
+## Stage 3-S3
+
+- Charts now includes Exeter trip spending at booked FX and current-month category budgets with a recurring-bill forecast.
+- Add Entry supports named expense presets and shows the date and FX next to Save. Budget limits and presets are per-user browser preferences.
+- See [feature guide](docs/exp/FEATURES.md) and [mobile and desktop captures](docs/exp/features/). The fake Chrome fixtures run only in mock mode.

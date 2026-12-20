@@ -21,6 +21,12 @@ begin
     ('public.run_agent_connection(text,text,jsonb)', 'authenticated', false),
     ('public.clear_user_data(uuid)', 'authenticated', false), ('public.clear_user_data(uuid)', 'service_role', false),
     ('public.agent_friend_balance(uuid,uuid)', 'authenticated', false), ('public.agent_friend_balance(uuid,uuid)', 'anon', false),
+    ('public.agent_account_balance(uuid,uuid)', 'authenticated', false), ('public.agent_account_balance(uuid,uuid)', 'service_role', false),
+    ('public.agent_scope(uuid,jsonb)', 'authenticated', false), ('public.agent_in_scope(uuid,text)', 'authenticated', false),
+    ('public.agent_trip_stats(uuid,public.trips,text)', 'authenticated', false),
+    ('public.agent_trips_read(public.agent_tokens,text,jsonb,text)', 'authenticated', false),
+    ('public.agent_trips_write(public.agent_tokens,text,jsonb)', 'authenticated', false),
+    ('public.agent_trips_write(public.agent_tokens,text,jsonb)', 'service_role', false),
     ('public.migrate_legacy_transactions()', 'authenticated', false), ('public.migrate_legacy_transactions()', 'service_role', false),
     ('public.reconcile_legacy_transactions()', 'authenticated', false),
     ('public.issue_agent_session(uuid)', 'authenticated', false), ('public.issue_agent_session(uuid)', 'anon', false)

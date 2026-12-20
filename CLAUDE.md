@@ -45,8 +45,8 @@ Four React Context providers hold all global state:
 - Auth redirect URLs always use the hash form via `authRedirectTo`.
 
 **`AppContext`** (`context/AppContext.tsx`)
-- Holds `friends` (with computed `balance`), `accounts`, `categories`, `entries` (each with `shares`), `subscriptions`, `loading`, `error`, `isProcessing`.
-- Pages through five tables, with shares nested under entries. Six Realtime channels feed one 400 ms debounced `loadData()`.
+- Holds `friends` (with computed `balance`), `accounts`, `categories`, `entries` (each with `shares`), `subscriptions`, `trips`, `loading`, `error`, `isProcessing`.
+- Pages through six tables (trips included), with shares nested under entries. Seven Realtime channels feed one 400 ms debounced `loadData()`.
 - `loadedUserIdRef` prevents the loading skeleton on background refreshes. On partial query failure `error` is set but good snapshots are kept.
 - Offline (`utils/offline.ts`, `public/sw.js`): the last good load is cached per user in `localStorage`; new entries saved offline go to an outbox with a client-made `id` (`save_entry` upserts on `id`, so replay is idempotent) and sync on reconnect / every 30 s. All other writes are blocked offline. The service worker (production only) precaches every chunk from `dist/asset-manifest.json`.
 - Entry writes go through the `save_entry(p_entry, p_shares)` RPC (atomic entry + shares). CRUD methods return `{ success: boolean; error?: Error }`. Saving an entry or adding an account, category, or subscription can also return an ID.
@@ -57,7 +57,7 @@ Four React Context providers hold all global state:
 
 ### Data Model
 
-Tables (all `user_id` + owner-only RLS): `accounts`, `categories`, `entries`, `entry_shares`, `subscriptions`, plus `friends`. Entry kinds are `expense | income | transfer | settlement`. An expense stores the full `amount`; friends' exact shares live in `entry_shares` (they owe me); my own cost = amount − shares. A settlement with no account is an offset. DB checks enforce per-kind shape; a deferred trigger enforces `sum(shares) ≤ amount`. `currency` + `fx_rate` (to HKD) per entry.
+Tables (all `user_id` + owner-only RLS): `accounts`, `categories`, `entries`, `entry_shares`, `subscriptions`, `trips`, plus `friends`. Entry kinds are `expense | income | transfer | settlement`. An expense stores the full `amount`; friends' exact shares live in `entry_shares` (they owe me); my own cost = amount − shares. A settlement with no account is an offset. DB checks enforce per-kind shape; a deferred trigger enforces `sum(shares) ≤ amount`. `currency` + `fx_rate` (to HKD) per entry. Expenses may carry `trip_id` (expense-only). `account_amount` is what the account is charged when the entry currency differs from the account's (e.g. GBP spend on an HKD card; balances use it, `fx_rate = account_amount / amount`). `to_amount` is what a cross-currency transfer credits to the destination account. Both default to `amount` when null (`accountDeltas`).
 
 Legacy `transactions` and `custom_types` are a read-only snapshot. See [the cutover record](docs/cutover.md).
 
@@ -94,6 +94,17 @@ None documented.
 ### Deploy
 
 Vercel deploys the frontend from `main`. Use Vercel Instant Rollback for frontend rollbacks. For production updates on hosted Supabase, apply SQL in filename order with one `psql` transaction per file and run `supabase/tests/privileges.sql` after each migration. Production has no `supabase_migrations` history table. Align history before using `supabase db push`. Deploy `agent-transactions` with the Supabase CLI. `supabase/config.toml` sets `verify_jwt = false`. GitHub Actions runs nightly encrypted backups. See [Deploy](README.md#deploy) for commands and backup settings.
+
+## Agent CLI Parity (standing rule)
+
+Every new user-facing feature or schema change (entries, trips, budgets, accounts, categories, subscriptions, friends, multi-currency, stats, balances) MUST land with the same change in:
+
+1. **Agent SQL RPCs**: `run_agent_money`, `agent_save_entry`, `agent_account_balance`, `agent_entry_json` and related helpers. Balance, reconcile and stats formulas must match `utils/calculations.ts` and `utils/trips.ts` 1:1 (e.g. `accountDeltas`: `account_amount`, `to_amount`).
+2. **`cli/squareone.mjs`**: commands, flags and `--help`.
+3. **`docs/agent.md`**.
+4. **Local DB/CLI tests**: `supabase/tests/*.sql` (run against local Supabase only, never production) and `utils/agentCli.test.ts`.
+
+Reuse existing agent scopes where possible so approved connections keep working. Also flag whether Jarvis's squareone skill (`.claude/skills/squareone/SKILL.md`) needs updating for new CLI commands or flags.
 
 ## Deeper Reference
 

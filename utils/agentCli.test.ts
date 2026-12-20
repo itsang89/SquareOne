@@ -1,0 +1,84 @@
+// @vitest-environment node
+import { execFile } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { promisify } from 'node:util';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const run = promisify(execFile);
+const token = `sqo_${'a'.repeat(64)}`;
+let server: Server;
+let url: string;
+let last: { operation: string; payload: Record<string, unknown> };
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      last = JSON.parse(body);
+      res.setHeader('Content-Type', 'application/json');
+      res.end('{"items":[]}');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => new Promise((resolve) => server.close(resolve)));
+
+/** Run the real CLI against a stub API and return what it would have sent. */
+async function cli(...args: string[]) {
+  await run('node', ['cli/squareone.mjs', ...args], { env: { PATH: process.env.PATH, SQUAREONE_AGENT_TOKEN: token, SQUAREONE_URL: url } });
+  return last;
+}
+const fails = (...args: string[]) => cli(...args).then(() => 'ok', (e: { stderr: string }) => e.stderr);
+
+describe('agent CLI trips and multi-currency', () => {
+  it('maps trips add / edit / archive / list / stats', async () => {
+    let sent = await cli('trips', 'add', '--name', 'Exeter', '--icon', '🎓', '--start-date', '2027-01-07', '--end-date', '2027-06-05',
+      '--currency', 'GBP', '--budget', '50000', '--request-id', 'r1');
+    expect(sent.operation).toBe('trips.add');
+    expect(sent.payload).toEqual({ name: 'Exeter', icon: '🎓', start_date: '2027-01-07', end_date: '2027-06-05',
+      default_currency: 'GBP', budget_hkd: '50000', request_id: 'r1' });
+
+    sent = await cli('trips', 'edit', '--id', 'Exeter', '--clear-budget', '--clear-end-date', '--request-id', 'r2');
+    expect(sent.payload).toEqual({ id: 'Exeter', clear_budget: true, clear_end_date: true, request_id: 'r2' });
+    expect(await fails('trips', 'edit', '--id', 'Exeter')).toContain('at least one field');
+
+    sent = await cli('trips', 'archive', '--id', 'Exeter', '--unarchive', '--request-id', 'r3');
+    expect(sent.payload).toMatchObject({ id: 'Exeter', archived: false });
+    sent = await cli('trips', 'archive', '--id', 'Exeter', '--request-id', 'r4');
+    expect(sent.payload).toMatchObject({ archived: true });
+
+    sent = await cli('trips', 'list', '--all');
+    expect(sent.payload).toEqual({ all: true });
+    sent = await cli('trips', 'stats', '--id', 'Exeter', '--tz', 'Asia/Hong_Kong');
+    expect(sent).toEqual({ operation: 'trips.stats', payload: { id: 'Exeter', tz: 'Asia/Hong_Kong' } });
+    expect(await fails('trips', 'add', '--name', 'X', '--start-date', '2027-02-30')).toContain('not a real date');
+  });
+
+  it('sends trip, account-amount and to-amount on entries', async () => {
+    let sent = await cli('entries', 'add', '--amount', '12.50', '--currency', 'GBP', '--account', 'Mox', '--account-amount', '125.31',
+      '--trip', 'Exeter', '--request-id', 'r5');
+    expect(sent.payload).toMatchObject({ amount: '12.50', currency: 'GBP', account: 'Mox', account_amount: '125.31', trip: 'Exeter' });
+    sent = await cli('entries', 'add', '--kind', 'transfer', '--amount', '1000', '--account', 'Mox', '--to-account', 'Wise',
+      '--to-amount', '98.50', '--dry-run');
+    expect(sent.payload).toMatchObject({ kind: 'transfer', to_amount: '98.50', dry_run: true });
+    sent = await cli('entries', 'edit', '--id', 'abc', '--clear-trip', '--request-id', 'r6');
+    expect(sent.payload).toEqual({ id: 'abc', clear_trip: true, request_id: 'r6' });
+  });
+
+  it('filters entries and stats by trip or scope', async () => {
+    expect((await cli('entries', 'list', '--trip', 'Exeter')).payload).toEqual({ trip: 'Exeter' });
+    expect((await cli('entries', 'list', '--scope', 'normal')).payload).toEqual({ scope: 'normal' });
+    expect((await cli('stats', '--month', '2026-12', '--scope', 'trips'))).toEqual({
+      operation: 'stats.get', payload: { month: '2026-12', scope: 'trips' } });
+  });
+
+  it('documents the new commands in --help', async () => {
+    const { stdout } = await run('node', ['cli/squareone.mjs', '--help']);
+    for (const text of ['trips add', 'trips stats', '--account-amount', '--to-amount', '--clear-trip', '--scope normal|all|trips|T']) {
+      expect(stdout).toContain(text);
+    }
+  });
+});

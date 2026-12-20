@@ -23,16 +23,26 @@ const commands = {
   'categories.list': { strings: ['kind'], bools: ['all'] },
   'categories.add': { required: ['name'], strings: ['kind', 'icon', 'color'], write: true },
   'categories.edit': { required: ['id'], strings: ['name', 'icon', 'color'], bools: ['archive', 'unarchive'], change: true, write: true },
-  'entries.list': { strings: ['from', 'to', 'kind', 'category', 'account', 'friend', 'search', 'tz', ...paginated] },
+  'trips.list': { bools: ['all'] },
+  'trips.add': { required: ['name'], strings: ['icon', 'start-date', 'end-date', 'currency', 'budget'], write: true },
+  'trips.edit': {
+    required: ['id'], strings: ['name', 'icon', 'start-date', 'end-date', 'currency', 'budget'],
+    bools: ['clear-budget', 'clear-start-date', 'clear-end-date'], change: true, write: true,
+  },
+  'trips.archive': { required: ['id'], bools: ['unarchive'], write: true },
+  'trips.stats': { required: ['id'], strings: ['tz'] },
+  'entries.list': { strings: ['from', 'to', 'kind', 'category', 'account', 'friend', 'search', 'trip', 'scope', 'tz', ...paginated] },
   'entries.add': {
     required: ['amount'], write: true, dryRun: true,
-    strings: ['kind', 'title', 'note', 'date', 'account', 'to-account', 'category', 'friend', 'currency', 'fx-rate', 'split-equal'],
+    strings: ['kind', 'title', 'note', 'date', 'account', 'to-account', 'category', 'friend', 'currency', 'fx-rate', 'split-equal',
+      'trip', 'account-amount', 'to-amount'],
     multi: ['split'], bools: ['create-category', 'dry-run'],
   },
   'entries.edit': {
     required: ['id'], write: true, dryRun: true, change: true, clearNote: true,
-    strings: ['amount', 'title', 'note', 'date', 'account', 'to-account', 'category', 'friend', 'currency', 'fx-rate', 'split-equal'],
-    multi: ['split'], bools: ['no-split', 'create-category', 'dry-run'],
+    strings: ['amount', 'title', 'note', 'date', 'account', 'to-account', 'category', 'friend', 'currency', 'fx-rate', 'split-equal',
+      'trip', 'account-amount', 'to-amount'],
+    multi: ['split'], bools: ['no-split', 'create-category', 'dry-run', 'clear-trip'],
   },
   'entries.delete': { required: ['id'], write: true },
   'entries.undo': { required: ['delete-request-id'], write: true },
@@ -45,7 +55,7 @@ const commands = {
     change: true, write: true,
   },
   'subscriptions.pause': { required: ['id'], bools: ['resume'], write: true },
-  'stats.get': { strings: ['month', 'from', 'to', 'tz'] },
+  'stats.get': { strings: ['month', 'from', 'to', 'trip', 'scope', 'tz'] },
   'balances.get': {},
   'profile.show': {},
   'profile.edit': { strings: ['name', 'avatar'], change: true, write: true },
@@ -66,13 +76,18 @@ LOG MONEY (kinds: expense | income | transfer | settlement; default expense)
               [--split FRIEND:AMOUNT ...] [--split-equal FRIEND,FRIEND] [--dry-run]
               [--kind income|transfer|settlement] [--to-account B] [--friend F]
               [--currency USD --fx-rate 7.8] [--create-category]
-  entries edit --id UUID [same fields] [--clear-note] [--no-split]
+              [--trip T]  tag an expense with a trip
+              [--account-amount N]  what the account is charged when --currency differs from the account's
+                                    (e.g. GBP 12.50 on an HKD card: --currency GBP --account-amount 125.31; fx-rate is derived)
+              [--to-amount N]  amount received when a transfer crosses currencies (--amount is the amount sent)
+  entries edit --id UUID [same fields] [--clear-note] [--no-split] [--clear-trip]
   entries delete --id UUID
   entries undo --delete-request-id UUID      Restore a CLI deletion within 10 minutes, using its request_id
   entries list [--from D] [--to D] [--kind K] [--category C] [--account A] [--friend F] [--search TEXT]
-               [--limit 20] [--offset N] [--tz Asia/Hong_Kong]   newest first; dates are inclusive, Hong Kong time unless --tz
+               [--trip T | --scope normal|all|trips|T] [--limit 20] [--offset N] [--tz Asia/Hong_Kong]
+                                          newest first; dates are inclusive, Hong Kong time unless --tz
 
-  Names or UUIDs work for --account, --category, --friend (case-insensitive, unique partial match ok).
+  Names or UUIDs work for --account, --category, --friend, --trip (case-insensitive, unique partial match ok).
   Date defaults to now. Account defaults to your only account; otherwise name it ("--account none" = no account).
   Amounts are plain numbers with up to 2 decimals (no $ or commas). The amount is the FULL total.
   --split Alex:500 --split Ben:300      exact friend shares; my share = total - shares
@@ -80,12 +95,19 @@ LOG MONEY (kinds: expense | income | transfer | settlement; default expense)
   Always --dry-run first if a name or split is ambiguous: prints the resolved entry, writes nothing.
 
 REPORTS
-  stats --month 2026-11 | --from D --to D [--tz ZONE]   My spending/income (my share only) + by category, in HKD
+  stats --month 2026-11 | --from D --to D [--trip T | --scope normal|all|trips|T] [--tz ZONE]
+                                            My spending/income (my share only) + by category, in HKD
+                                            --scope normal = no trip, trips = any trip, T = one trip, all (default)
+  trips stats --id T [--tz ZONE]            Trip totals in HKD: pre-trip vs in-trip, daily average, by currency, budget, days left
+  trips list [--all]                        Trips (--all includes archived)
   balances                                  Account balances, net worth, what friends owe me
   accounts list [--all]    categories list [--kind expense|income] [--all]    subscriptions list [--all]
   friends list              Friends with balances (positive = owes me)
 
 MANAGE
+  trips add --name N [--icon E] [--start-date D] [--end-date D] [--currency GBP] [--budget HKD]
+  trips edit --id T [--name N] [--icon E] [--start-date D] [--end-date D] [--currency C] [--budget HKD]
+             [--clear-budget] [--clear-start-date] [--clear-end-date]   |   trips archive --id T [--unarchive]
   accounts add --name N [--currency HKD] | edit --id A [--name N] [--currency C] | archive --id A [--unarchive]
   accounts reconcile --id A --balance N [--dry-run]   Set the actual balance in the account currency via an Untracked entry
                                                       Use --balance=-100 for a negative balance
@@ -110,6 +132,11 @@ EXAMPLES (plain English -> command)
     entries add --kind income --amount 30000 --title Salary --category Salary --account Bank
   "Moved 2000 from Bank to Octopus"
     entries add --kind transfer --amount 2000 --account Bank --to-account Octopus
+  "Moved HKD 1000 from Mox to Wise, received GBP 98.50"
+    entries add --kind transfer --amount 1000 --account Mox --to-account Wise --to-amount 98.50
+  "Train GBP 12.50 on my Mox card (HKD 125.31 billed), Exeter trip"
+    entries add --amount 12.50 --currency GBP --account Mox --account-amount 125.31 --trip Exeter --title Train
+  "How is the Exeter trip going?"           trips stats --id Exeter
   "Alex paid me back 500 to Bank"
     entries add --kind settlement --amount 500 --friend Alex --account Bank
   "How much did I spend in November?"       stats --month 2026-11
@@ -256,10 +283,11 @@ async function connect(flags) {
 
 function historyCsv(items) {
   const rows = [['Date', 'Kind', 'Title', 'Amount', 'Currency', 'FX rate', 'Account', 'To account', 'Category', 'Friend',
-    'My share', 'Friend shares', 'Note'], ...items.map((item) => [
+    'My share', 'Friend shares', 'Note', 'Trip', 'Account amount', 'To amount'], ...items.map((item) => [
     item.date, item.kind, item.title, Number(item.amount).toFixed(2), item.currency, item.fx_rate, item.account?.name,
     item.to_account?.name, item.category?.name, item.friend?.name, item.my_share,
     item.shares.map((share) => `${share.friend} ${share.amount}`).join('; '), item.note,
+    item.trip?.name, item.account_amount, item.to_amount,
   ])];
   return rows.map((row) => row.map((value) => {
     const text = String(value ?? '');
@@ -297,7 +325,7 @@ async function main(args, env) {
   }
   if (values.format && !['json', 'csv'].includes(values.format)) throw new Error('Use --format json or csv.');
   // Catch bad dates here with a clear message instead of a vague server error.
-  for (const name of ['date', 'from', 'to', 'next-date']) {
+  for (const name of ['date', 'from', 'to', 'next-date', 'start-date', 'end-date']) {
     const v = values[name];
     if (v === undefined) continue;
     const m = /^(\d{4})-(\d{2})-(\d{2})(T.*)?$/.exec(v.trim());
@@ -312,7 +340,7 @@ async function main(args, env) {
   const dryRun = Boolean(values['dry-run']);
   // Writes get a request ID: yours, or a generated one that is echoed back so a retry can reuse it.
   const requestId = command.write && !dryRun ? values['request-id']?.trim() || randomUUID() : undefined;
-  const flagToField = { 'dry-run': 'dry_run' };
+  const flagToField = { 'dry-run': 'dry_run', ...(operation.startsWith('trips.') && { currency: 'default_currency', budget: 'budget_hkd' }) };
   const payload = Object.fromEntries(Object.entries(values)
     .filter(([name]) => !['clear-note', 'format', 'request-id', 'split', 'split-equal', 'unarchive', 'archive', 'resume'].includes(name))
     .map(([name, value]) => [flagToField[name] ?? name.replaceAll('-', '_'), value]));
@@ -330,7 +358,7 @@ async function main(args, env) {
     payload.split_equal = values['split-equal'].split(',').map((name) => name.trim()).filter(Boolean);
   }
   if (values.archive || values.unarchive) payload.archived = Boolean(values.archive);
-  if (operation === 'accounts.archive') payload.archived = !values.unarchive;
+  if (operation === 'accounts.archive' || operation === 'trips.archive') payload.archived = !values.unarchive;
   if (operation === 'subscriptions.pause') payload.active = Boolean(values.resume);
   if (operation === 'data.export') delete payload.format;
 

@@ -39,6 +39,23 @@ export interface Category {
   sort: number;
 }
 
+export interface Trip {
+  id: string;
+  name: string;
+  icon?: string;
+  startDate?: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD
+  defaultCurrency: string;
+  budgetHkd?: number;
+  archived: boolean;
+}
+
+export type TripInput = Pick<Trip, 'name'> &
+  Partial<Omit<Trip, 'id' | 'name'>>;
+
+/** Scope filter for Home / Ledger / Charts: normal (no trip), all entries, all trips, or one trip ID. */
+export type SpendScope = 'normal' | 'all' | 'trips' | string;
+
 /** A friend's share of an expense: they owe me this much. */
 export interface EntryShare {
   friendId: string;
@@ -55,10 +72,15 @@ export interface Entry {
   amount: number; // > 0
   currency: string;
   fxRate: number;
+  /** Exact amount deducted/credited in account's currency when `currency !== account.currency`. */
+  accountAmount?: number;
+  /** Exact amount credited to `toAccountId` in its currency for cross-currency transfers. */
+  toAmount?: number;
   accountId?: string;
   toAccountId?: string; // transfer only
   categoryId?: string;
   friendId?: string; // settlement or friend-paid expense
+  tripId?: string;
   subscriptionId?: string;
   requestId?: string;
   shares: EntryShare[]; // expense only

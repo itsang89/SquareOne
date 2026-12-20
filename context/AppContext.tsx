@@ -1,10 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import type {
-  Account, Category, Entry, EntryInput, Friend, Subscription, SubscriptionInput,
+  Account, Category, Entry, EntryInput, Friend, Subscription, SubscriptionInput, Trip, TripInput,
 } from '../types';
 import { friendBalancesMap, getLastActivity } from '../utils/calculations';
 import { supabase } from '../utils/supabase';
 import { isNetworkError, loadCache, loadOutbox, mergePending, saveCache, saveOutbox } from '../utils/offline';
+import { loadActiveTripId, saveActiveTripId } from '../utils/trips';
+import { buildDemoSeed, IS_DEMO_MODE } from '../utils/demoSeed';
 import { useToast } from '../components/ToastContext';
 import { AuthContext } from './AuthContext';
 
@@ -18,6 +20,9 @@ interface AppContextType {
   friends: Friend[]; // with balance (they owe me) / lastActivity / status
   accounts: Account[];
   categories: Category[];
+  trips: Trip[];
+  activeTripId: string | null;
+  setActiveTripId: (id: string | null) => void;
   entries: Entry[]; // newest first, shares attached
   subscriptions: Subscription[];
   loading: boolean;
@@ -43,6 +48,10 @@ interface AppContextType {
   addCategory: (input: Pick<Category, 'name' | 'kind'> & Partial<Pick<Category, 'icon' | 'color' | 'sort'>>) => Promise<IdResult>;
   updateCategory: (id: string, updates: Partial<Omit<Category, 'id'>>) => Promise<Result>;
   deleteCategory: (id: string) => Promise<Result>; // entries become uncategorised
+  // Trips
+  addTrip: (input: TripInput) => Promise<IdResult>;
+  updateTrip: (id: string, updates: Partial<Omit<Trip, 'id'>>) => Promise<Result>;
+  deleteTrip: (id: string) => Promise<Result>; // entries keep existing data with tripId cleared
   // Subscriptions
   addSubscription: (input: SubscriptionInput) => Promise<IdResult>;
   updateSubscription: (id: string, updates: Partial<Omit<Subscription, 'id'>>) => Promise<Result>;
@@ -87,11 +96,21 @@ const toSubscription = (r: any): Subscription => ({
   categoryId: r.category_id ?? undefined, accountId: r.account_id ?? undefined, cadence: r.cadence,
   nextDate: r.next_date, active: r.active,
 });
+const toTrip = (r: any): Trip => ({
+  id: r.id, name: r.name, icon: r.icon ?? undefined,
+  startDate: r.start_date ?? undefined, endDate: r.end_date ?? undefined,
+  defaultCurrency: r.default_currency ?? 'GBP',
+  budgetHkd: r.budget_hkd != null ? num(r.budget_hkd) : undefined,
+  archived: Boolean(r.archived),
+});
 const toEntry = (r: any): Entry => ({
   id: r.id, kind: r.kind, occurredAt: r.occurred_at, title: r.title, note: r.note ?? undefined,
   amount: num(r.amount), currency: r.currency, fxRate: num(r.fx_rate),
+  accountAmount: r.account_amount != null ? num(r.account_amount) : undefined,
+  toAmount: r.to_amount != null ? num(r.to_amount) : undefined,
   accountId: r.account_id ?? undefined, toAccountId: r.to_account_id ?? undefined,
   categoryId: r.category_id ?? undefined, friendId: r.friend_id ?? undefined,
+  tripId: r.trip_id ?? undefined,
   subscriptionId: r.subscription_id ?? undefined, requestId: r.request_id ?? undefined,
   shares: (r.entry_shares ?? []).map((s: any) => ({ friendId: s.friend_id, amount: num(s.amount) })),
 });
@@ -100,8 +119,20 @@ const toEntry = (r: any): Entry => ({
 const entryPayload = (e: EntryInput) => ({
   id: e.id, kind: e.kind, occurred_at: e.occurredAt ?? new Date().toISOString(), title: e.title ?? '',
   note: e.note ?? null, amount: e.amount, currency: e.currency ?? 'HKD', fx_rate: e.fxRate ?? 1,
+  account_amount: e.accountAmount ?? null, to_amount: e.toAmount ?? null,
   account_id: e.accountId ?? null, to_account_id: e.toAccountId ?? null, category_id: e.categoryId ?? null,
-  friend_id: e.friendId ?? null, subscription_id: e.subscriptionId ?? null, request_id: e.requestId ?? null,
+  friend_id: e.friendId ?? null, trip_id: e.tripId ?? null,
+  subscription_id: e.subscriptionId ?? null, request_id: e.requestId ?? null,
+});
+
+const tripRow = (t: Partial<Trip>) => ({
+  ...(t.name !== undefined && { name: t.name.trim() }),
+  ...('icon' in t && { icon: t.icon?.trim() || null }),
+  ...('startDate' in t && { start_date: t.startDate || null }),
+  ...('endDate' in t && { end_date: t.endDate || null }),
+  ...(t.defaultCurrency !== undefined && { default_currency: t.defaultCurrency.trim().toUpperCase() || 'GBP' }),
+  ...('budgetHkd' in t && { budget_hkd: t.budgetHkd ?? null }),
+  ...(t.archived !== undefined && { archived: t.archived }),
 });
 
 const subscriptionRow = (s: Partial<Subscription>) => ({
@@ -117,27 +148,44 @@ const subscriptionRow = (s: Partial<Subscription>) => ({
   ...(s.active !== undefined && { active: s.active }),
 });
 
-interface Snapshot { friendRows: FriendRow[]; accounts: Account[]; categories: Category[]; entries: Entry[]; subscriptions: Subscription[] }
+interface Snapshot { friendRows: FriendRow[]; accounts: Account[]; categories: Category[]; trips?: Trip[]; entries: Entry[]; subscriptions: Subscription[] }
 
 const OFFLINE_ERROR = new Error("You're offline. This needs a connection.");
 const STORAGE_ERROR = new Error('Could not save on this device (storage full). Try again when online.');
 
-const REALTIME_TABLES = ['friends', 'accounts', 'categories', 'entries', 'entry_shares', 'subscriptions'];
+const REALTIME_TABLES = ['friends', 'accounts', 'categories', 'trips', 'entries', 'entry_shares', 'subscriptions'];
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const authContext = useContext(AuthContext);
   const user = authContext?.user || null;
-  const [friendRows, setFriendRows] = useState<FriendRow[]>([]);
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
-  const [loading, setLoading] = useState(true);
+  const demoSeed = useMemo(() => (IS_DEMO_MODE ? buildDemoSeed() : null), []);
+  const [friendRows, setFriendRows] = useState<FriendRow[]>(() => demoSeed?.friendRows ?? []);
+  const [accounts, setAccounts] = useState<Account[]>(() => demoSeed?.accounts ?? []);
+  const [categories, setCategories] = useState<Category[]>(() => demoSeed?.categories ?? []);
+  const [trips, setTrips] = useState<Trip[]>(() => demoSeed?.trips ?? []);
+  const [activeTripIdState, setActiveTripIdState] = useState<string | null>(() => {
+    const stored = loadActiveTripId();
+    return stored ?? (demoSeed?.defaultActiveTripId ?? null);
+  });
+  const [entries, setEntries] = useState<Entry[]>(() => demoSeed?.entries ?? []);
+  const [subscriptions, setSubscriptions] = useState<Subscription[]>(() => demoSeed?.subscriptions ?? []);
+  const [loading, setLoading] = useState(!IS_DEMO_MODE);
   const [error, setError] = useState<Error | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [online, setOnline] = useState(() => navigator.onLine);
   const [outbox, setOutbox] = useState<Entry[]>([]);
   const { clearActions } = useToast();
+
+  const setActiveTripId = useCallback((id: string | null) => {
+    setActiveTripIdState(id);
+    saveActiveTripId(id);
+  }, []);
+
+  // Only expose activeTripId if it points to a live (non-archived) trip.
+  const activeTripId = useMemo(
+    () => (activeTripIdState && trips.some((t) => t.id === activeTripIdState && !t.archived) ? activeTripIdState : null),
+    [activeTripIdState, trips]
+  );
   const userId = user?.id;
   const activeUserId = useRef(userId);
   useLayoutEffect(() => {
@@ -152,8 +200,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const realtimeRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadData = useCallback(async () => {
+    if (IS_DEMO_MODE) {
+      setLoading(false);
+      return;
+    }
     if (!user) {
-      setFriendRows([]); setAccounts([]); setCategories([]); setEntries([]); setSubscriptions([]); setOutbox([]);
+      setFriendRows([]); setAccounts([]); setCategories([]); setTrips([]); setEntries([]); setSubscriptions([]); setOutbox([]);
       setLoading(false);
       loadedUserIdRef.current = null;
       return;
@@ -167,20 +219,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Always replace: never leave the previous user's rows on screen.
       const cached = loadCache<Snapshot>(user.id);
       setFriendRows(cached?.friendRows ?? []); setAccounts(cached?.accounts ?? []); setCategories(cached?.categories ?? []);
-      setEntries(cached?.entries ?? []); setSubscriptions(cached?.subscriptions ?? []);
+      setTrips(cached?.trips ?? []); setEntries(cached?.entries ?? []); setSubscriptions(cached?.subscriptions ?? []);
       setOutbox(loadOutbox(user.id));
       setLoading(!cached);
     }
     if (!navigator.onLine) { setLoading(false); return; }
     try {
       const uid = user.id;
-      const [friendsRes, accountsRes, categoriesRes, entriesRes, subsRes] = await Promise.all([
+      const [friendsRes, accountsRes, categoriesRes, tripsRes, entriesRes, subsRes] = await Promise.all([
         fetchAll<FriendRow>((a, b) => supabase.from('friends').select('*').eq('user_id', uid)
           .order('created_at', { ascending: false }).order('id').range(a, b)),
         fetchAll((a, b) => supabase.from('accounts').select('*').eq('user_id', uid)
           .order('sort').order('created_at').order('id').range(a, b)),
         fetchAll((a, b) => supabase.from('categories').select('*').eq('user_id', uid)
           .order('sort').order('created_at').order('id').range(a, b)),
+        fetchAll((a, b) => supabase.from('trips').select('*').eq('user_id', uid)
+          .order('created_at', { ascending: false }).order('id').range(a, b)),
         fetchAll((a, b) => supabase.from('entries').select('*, entry_shares(friend_id, amount)').eq('user_id', uid)
           .order('occurred_at', { ascending: false }).order('id').range(a, b)),
         fetchAll((a, b) => supabase.from('subscriptions').select('*').eq('user_id', uid)
@@ -188,7 +242,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ]);
 
       if (loadedUserIdRef.current !== uid) return; // user changed mid-fetch: drop stale results
-      const failures = [friendsRes, accountsRes, categoriesRes, entriesRes, subsRes]
+      // Tolerate missing `trips` table if frontend deploys ahead of SQL migration.
+      const tripsMissing = tripsRes.error?.message?.includes('trips');
+      const failures = [friendsRes, accountsRes, categoriesRes, tripsMissing ? { error: null } : tripsRes, entriesRes, subsRes]
         .map((r) => r.error?.message).filter(Boolean);
       failures.forEach((m) => console.warn('Error loading data:', m));
       // Surface a recoverable error; successful results below are still applied.
@@ -198,11 +254,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!friendsRes.error) setFriendRows(friendsRes.data);
       if (!accountsRes.error) setAccounts(accountsRes.data.map(toAccount));
       if (!categoriesRes.error) setCategories(categoriesRes.data.map(toCategory));
+      if (!tripsRes.error) setTrips(tripsRes.data.map(toTrip));
       if (!entriesRes.error) setEntries(entriesRes.data.map(toEntry));
       if (!subsRes.error) setSubscriptions(subsRes.data.map(toSubscription));
       if (!failures.length) {
         saveCache(uid, {
           friendRows: friendsRes.data, accounts: accountsRes.data.map(toAccount), categories: categoriesRes.data.map(toCategory),
+          trips: tripsRes.error ? [] : tripsRes.data.map(toTrip),
           entries: entriesRes.data.map(toEntry), subscriptions: subsRes.data.map(toSubscription),
         } satisfies Snapshot);
       }
@@ -220,7 +278,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Realtime: every table feeds one debounced refresh.
   useEffect(() => {
-    if (!user) return;
+    if (!user || IS_DEMO_MODE) return;
     const schedule = () => {
       if (realtimeRefreshTimer.current) clearTimeout(realtimeRefreshTimer.current);
       realtimeRefreshTimer.current = setTimeout(() => void loadData(), 400);
@@ -309,6 +367,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       occurredAt: new Date().toISOString(), title: '', currency: 'HKD', fxRate: 1, shares: [],
       ...input, id: input.id ?? crypto.randomUUID(),
     };
+    if (IS_DEMO_MODE) {
+      setEntries((prev) => [entry, ...prev.filter((x) => x.id !== entry.id)].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
+      return { success: true, id: entry.id };
+    }
     const r = await write('adding entry', async () => ({ id: await saveEntry(entry) }));
     if (r.success || opts?.onlineOnly || !user || !(r.error === OFFLINE_ERROR || isNetworkError(r.error))) return r;
     if (!queueEntry(entry)) return { success: false, error: STORAGE_ERROR };
@@ -318,12 +380,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // A still-queued entry is edited or deleted in the queue; anything else goes to the server.
   const isQueued = useCallback((id: string) => !!user && loadOutbox(user.id).some((e) => e.id === id), [user]);
   const updateEntry = useCallback(async (entry: Entry): Promise<Result> => {
+    if (IS_DEMO_MODE) {
+      setEntries((prev) => prev.map((x) => (x.id === entry.id ? entry : x)).sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
+      return { success: true };
+    }
     if (isQueued(entry.id)) {
       return queueEntry({ ...entry, pending: undefined }) ? { success: true } : { success: false, error: STORAGE_ERROR };
     }
     return write('updating entry', async () => { await saveEntry(entry); });
   }, [write, saveEntry, isQueued, queueEntry]);
   const deleteEntry = useCallback<AppContextType['deleteEntry']>(async (id) => {
+    if (IS_DEMO_MODE) {
+      setEntries((prev) => prev.filter((x) => x.id !== id));
+      return { success: true, undoable: true };
+    }
     if (user && isQueued(id)) {
       const next = loadOutbox(user.id).filter((e) => e.id !== id);
       if (!saveOutbox(user.id, next)) return { success: false, error: STORAGE_ERROR };
@@ -339,6 +409,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [write, isQueued, user]);
 
   const restoreEntry = useCallback<AppContextType['restoreEntry']>((entry, ownerId) => {
+    if (IS_DEMO_MODE) {
+      setEntries((prev) => [entry, ...prev.filter((x) => x.id !== entry.id)].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
+      return Promise.resolve({ success: true });
+    }
     const wrongUser = new Error('Sign in as the user who deleted this entry');
     if (activeUserId.current !== ownerId) return Promise.resolve({ success: false, error: wrongUser });
     return write('restoring entry', async () => {
@@ -403,49 +477,141 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // ---- Accounts ----
   const addAccount = useCallback<AppContextType['addAccount']>(
-    (input) => write('adding account', async (uid) => {
-      const { data, error } = await supabase.from('accounts')
-        .insert({ user_id: uid, name: input.name.trim(), currency: input.currency ?? 'HKD', sort: input.sort ?? 0 })
-        .select('id').single();
-      if (error) throw error;
-      return { id: data.id as string };
-    }),
+    (input) => {
+      if (IS_DEMO_MODE) {
+        const id = crypto.randomUUID();
+        setAccounts((prev) => [...prev, { id, name: input.name.trim(), currency: input.currency ?? 'HKD', archived: false, sort: input.sort ?? prev.length }]);
+        return Promise.resolve({ success: true, id });
+      }
+      return write('adding account', async (uid) => {
+        const { data, error } = await supabase.from('accounts')
+          .insert({ user_id: uid, name: input.name.trim(), currency: input.currency ?? 'HKD', sort: input.sort ?? 0 })
+          .select('id').single();
+        if (error) throw error;
+        return { id: data.id as string };
+      });
+    },
     [write]
   );
   const updateAccount = useCallback<AppContextType['updateAccount']>(
-    (id, u) => write('updating account', async (uid) => ok(await supabase.from('accounts')
-      .update({ ...(u.name !== undefined && { name: u.name.trim() }), ...(u.currency !== undefined && { currency: u.currency }),
-        ...(u.archived !== undefined && { archived: u.archived }), ...(u.sort !== undefined && { sort: u.sort }) })
-      .eq('id', id).eq('user_id', uid))),
+    (id, u) => {
+      if (IS_DEMO_MODE) {
+        setAccounts((prev) => prev.map((a) => (a.id === id ? { ...a, ...u, name: u.name !== undefined ? u.name.trim() : a.name } : a)));
+        return Promise.resolve({ success: true });
+      }
+      return write('updating account', async (uid) => ok(await supabase.from('accounts')
+        .update({ ...(u.name !== undefined && { name: u.name.trim() }), ...(u.currency !== undefined && { currency: u.currency }),
+          ...(u.archived !== undefined && { archived: u.archived }), ...(u.sort !== undefined && { sort: u.sort }) })
+        .eq('id', id).eq('user_id', uid)));
+    },
     [write]
   );
   const deleteAccount = useCallback(
-    (id: string) => write('deleting account', async (uid) => ok(await supabase.from('accounts').delete().eq('id', id).eq('user_id', uid))),
+    (id: string) => {
+      if (IS_DEMO_MODE) {
+        setAccounts((prev) => prev.filter((a) => a.id !== id));
+        return Promise.resolve({ success: true });
+      }
+      return write('deleting account', async (uid) => ok(await supabase.from('accounts').delete().eq('id', id).eq('user_id', uid)));
+    },
     [write]
   );
 
   // ---- Categories ----
   const addCategory = useCallback<AppContextType['addCategory']>(
-    (input) => write('adding category', async (uid) => {
-      const { data, error } = await supabase.from('categories')
-        .insert({ user_id: uid, name: input.name.trim(), kind: input.kind, icon: input.icon ?? null, color: input.color ?? null, sort: input.sort ?? 0 })
-        .select('id').single();
-      if (error) throw error;
-      return { id: data.id as string };
-    }),
+    (input) => {
+      if (IS_DEMO_MODE) {
+        const id = crypto.randomUUID();
+        setCategories((prev) => [...prev, { id, name: input.name.trim(), kind: input.kind, icon: input.icon, color: input.color, archived: false, sort: input.sort ?? prev.length }]);
+        return Promise.resolve({ success: true, id });
+      }
+      return write('adding category', async (uid) => {
+        const { data, error } = await supabase.from('categories')
+          .insert({ user_id: uid, name: input.name.trim(), kind: input.kind, icon: input.icon ?? null, color: input.color ?? null, sort: input.sort ?? 0 })
+          .select('id').single();
+        if (error) throw error;
+        return { id: data.id as string };
+      });
+    },
     [write]
   );
   const updateCategory = useCallback<AppContextType['updateCategory']>(
-    (id, u) => write('updating category', async (uid) => ok(await supabase.from('categories')
-      .update({ ...(u.name !== undefined && { name: u.name.trim() }), ...(u.kind !== undefined && { kind: u.kind }),
-        ...('icon' in u && { icon: u.icon ?? null }), ...('color' in u && { color: u.color ?? null }),
-        ...(u.archived !== undefined && { archived: u.archived }), ...(u.sort !== undefined && { sort: u.sort }) })
-      .eq('id', id).eq('user_id', uid))),
+    (id, u) => {
+      if (IS_DEMO_MODE) {
+        setCategories((prev) => prev.map((c) => (c.id === id ? { ...c, ...u, name: u.name !== undefined ? u.name.trim() : c.name } : c)));
+        return Promise.resolve({ success: true });
+      }
+      return write('updating category', async (uid) => ok(await supabase.from('categories')
+        .update({ ...(u.name !== undefined && { name: u.name.trim() }), ...(u.kind !== undefined && { kind: u.kind }),
+          ...('icon' in u && { icon: u.icon ?? null }), ...('color' in u && { color: u.color ?? null }),
+          ...(u.archived !== undefined && { archived: u.archived }), ...(u.sort !== undefined && { sort: u.sort }) })
+        .eq('id', id).eq('user_id', uid)));
+    },
     [write]
   );
   const deleteCategory = useCallback(
-    (id: string) => write('deleting category', async (uid) => ok(await supabase.from('categories').delete().eq('id', id).eq('user_id', uid))),
+    (id: string) => {
+      if (IS_DEMO_MODE) {
+        setCategories((prev) => prev.filter((c) => c.id !== id));
+        return Promise.resolve({ success: true });
+      }
+      return write('deleting category', async (uid) => ok(await supabase.from('categories').delete().eq('id', id).eq('user_id', uid)));
+    },
     [write]
+  );
+
+  // ---- Trips ----
+  const addTrip = useCallback<AppContextType['addTrip']>(
+    (input) => {
+      if (IS_DEMO_MODE) {
+        const id = crypto.randomUUID();
+        const created: Trip = {
+          id,
+          name: input.name.trim(),
+          icon: input.icon?.trim() || undefined,
+          startDate: input.startDate || undefined,
+          endDate: input.endDate || undefined,
+          defaultCurrency: (input.defaultCurrency ?? 'GBP').trim().toUpperCase() || 'GBP',
+          budgetHkd: input.budgetHkd,
+          archived: Boolean(input.archived),
+        };
+        setTrips((prev) => [created, ...prev]);
+        return Promise.resolve({ success: true, id });
+      }
+      return write('adding trip', async (uid) => {
+        const { data, error } = await supabase.from('trips')
+          .insert({ user_id: uid, ...tripRow({ defaultCurrency: 'GBP', archived: false, ...input }) })
+          .select('id').single();
+        if (error) throw error;
+        return { id: data.id as string };
+      });
+    },
+    [write]
+  );
+  const updateTrip = useCallback<AppContextType['updateTrip']>(
+    (id, u) => {
+      if (u.archived && activeTripIdState === id) setActiveTripId(null);
+      if (IS_DEMO_MODE) {
+        setTrips((prev) => prev.map((t) => (t.id === id ? { ...t, ...u, name: u.name !== undefined ? u.name.trim() : t.name } : t)));
+        return Promise.resolve({ success: true });
+      }
+      return write('updating trip', async (uid) => ok(await supabase.from('trips')
+        .update(tripRow(u))
+        .eq('id', id).eq('user_id', uid)));
+    },
+    [write, activeTripIdState, setActiveTripId]
+  );
+  const deleteTrip = useCallback(
+    (id: string) => {
+      if (activeTripIdState === id) setActiveTripId(null);
+      if (IS_DEMO_MODE) {
+        setTrips((prev) => prev.filter((t) => t.id !== id));
+        setEntries((prev) => prev.map((e) => (e.tripId === id ? { ...e, tripId: undefined } : e)));
+        return Promise.resolve({ success: true });
+      }
+      return write('deleting trip', async (uid) => ok(await supabase.from('trips').delete().eq('id', id).eq('user_id', uid)));
+    },
+    [write, activeTripIdState, setActiveTripId]
   );
 
   // ---- Subscriptions ----
@@ -495,17 +661,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const getFriendById = useCallback((friendId: string) => friends.find((f) => f.id === friendId), [friends]);
 
   const value = useMemo<AppContextType>(() => ({
-    friends, accounts, categories, entries: allEntries, subscriptions, loading, error, isProcessing, refetch: loadData,
+    friends, accounts, categories, trips, activeTripId, setActiveTripId, entries: allEntries, subscriptions, loading, error, isProcessing, refetch: loadData,
     online, pendingCount: outbox.length, rejectedCount,
     addEntry, updateEntry, deleteEntry, restoreEntry,
     addAccount, updateAccount, deleteAccount,
     addCategory, updateCategory, deleteCategory,
+    addTrip, updateTrip, deleteTrip,
     addSubscription, updateSubscription, deleteSubscription,
     addFriend, updateFriend, deleteFriend, getFriendById,
   }), [
-    friends, accounts, categories, allEntries, subscriptions, loading, error, isProcessing, loadData, online, outbox.length, rejectedCount,
+    friends, accounts, categories, trips, activeTripId, setActiveTripId, allEntries, subscriptions, loading, error, isProcessing, loadData, online, outbox.length, rejectedCount,
     addEntry, updateEntry, deleteEntry, restoreEntry, addAccount, updateAccount, deleteAccount,
-    addCategory, updateCategory, deleteCategory, addSubscription, updateSubscription, deleteSubscription,
+    addCategory, updateCategory, deleteCategory, addTrip, updateTrip, deleteTrip, addSubscription, updateSubscription, deleteSubscription,
     addFriend, updateFriend, deleteFriend, getFriendById,
   ]);
 

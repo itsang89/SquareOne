@@ -19,14 +19,28 @@ export const EntryRow: React.FC<{ entry: Entry; lookups: Lookups; forFriend?: st
       <span className="flex items-center gap-3">
         <CategoryTile category={v.cat} kind={v.kind} />
         <span className="flex-1 min-w-0">
-          <span className="block font-bold text-[15px] leading-tight truncate dark:text-zinc-100">{v.title}</span>
+          <span className="flex items-center gap-1.5 min-w-0">
+            <span className="font-bold text-[15px] leading-tight truncate dark:text-zinc-100">{v.title}</span>
+            {v.trip && !forFriend && (
+              <span className="shrink-0 px-1.5 py-0.5 bg-neo-blue/40 border border-black text-[10px] font-black uppercase text-black leading-none">
+                {v.trip.icon ? `${v.trip.icon} ` : ''}{v.trip.name}
+              </span>
+            )}
+          </span>
           <span className="block text-xs font-medium text-gray-600 dark:text-zinc-400 line-clamp-2 mt-0.5">
             {entry.pending && <span className="mr-1 px-1 border border-black bg-neo-yellow text-black text-[10px] font-black uppercase">Pending sync</span>}
             {v.sub || '—'}
           </span>
         </span>
-        <span className={`font-bold text-[15px] tabular-nums shrink-0 ${tone}`}>
-          {v.sign}{formatCurrency(v.amount, v.currency)}
+        <span className="text-right shrink-0">
+          <span className={`block font-bold text-[15px] tabular-nums ${tone}`}>
+            {v.sign}{formatCurrency(v.amount, v.currency)}
+          </span>
+          {v.secondary && (
+            <span className="block text-[11px] font-bold text-gray-600 dark:text-zinc-400 tabular-nums">
+              {v.secondary}
+            </span>
+          )}
         </span>
       </span>
       {shares.length > 0 && (

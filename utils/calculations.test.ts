@@ -213,3 +213,28 @@ describe('pctChange', () => {
     expect(pctChange(10, 0)).toBeNull();
   });
 });
+
+describe('multi-currency accountAmount and cross-currency transfers', () => {
+  const hkdCard: Account = { id: 'mox', name: 'Mox', currency: 'HKD', archived: false, sort: 0 };
+  const gbpBank: Account = { id: 'monzo', name: 'Monzo', currency: 'GBP', archived: false, sort: 1 };
+
+  it('deducts accountAmount from an HKD card for a native GBP expense', () => {
+    const es: Entry[] = [
+      entry({ id: '1', kind: 'income', amount: 1000, currency: 'HKD', fxRate: 1, accountId: 'mox' }),
+      entry({ id: '2', kind: 'expense', amount: 35, currency: 'GBP', fxRate: 10.12, accountAmount: 354.2, accountId: 'mox' }),
+    ];
+    expect(accountBalances([hkdCard], es).get('mox')).toBe(645.8);
+    expect(rangeTotals(es).expense).toBe(354.2);
+  });
+
+  it('moves exact source and received amounts on a cross-currency transfer without affecting stats', () => {
+    const es: Entry[] = [
+      entry({ id: '1', kind: 'income', amount: 20000, currency: 'HKD', fxRate: 1, accountId: 'mox' }),
+      entry({ id: '2', kind: 'transfer', amount: 10000, toAmount: 985.5, currency: 'HKD', fxRate: 1, accountId: 'mox', toAccountId: 'monzo' }),
+    ];
+    const bal = accountBalances([hkdCard, gbpBank], es);
+    expect(bal.get('mox')).toBe(10000);
+    expect(bal.get('monzo')).toBe(985.5);
+    expect(rangeTotals(es)).toEqual({ expense: 0, income: 20000, net: 20000 });
+  });
+});

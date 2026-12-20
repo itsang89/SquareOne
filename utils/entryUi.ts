@@ -1,4 +1,4 @@
-import type { Account, Category, CategoryKind, Entry, EntryKind, Friend } from '../types';
+import type { Account, Category, CategoryKind, Entry, EntryKind, Friend, Trip } from '../types';
 import { friendDeltas, localDay, round2, sharesTotal } from './calculations';
 import { formatCurrency } from './formatters';
 
@@ -64,25 +64,36 @@ export interface Lookups {
   categories: Category[];
   accounts: Account[];
   friends: Friend[];
+  trips?: Trip[];
 }
 
 export interface EntryView {
   cat?: Category;
+  trip?: Trip;
   kind: EntryKind;
   title: string;
   sub: string;
   amount: number;
   currency: string;
+  /** Secondary amount shown beneath primary (e.g. HKD billed on Mox, or GBP received on cross-currency transfer). */
+  secondary?: string;
   sign: '+' | '-' | '';
   tone: 'in' | 'out' | 'muted';
 }
 
 /** How one entry reads in a list. `forFriend` shows it from that friend's side (what they owe / repaid). */
-export function entryView(e: Entry, { categories, accounts, friends }: Lookups, forFriend?: string): EntryView {
+export function entryView(e: Entry, { categories, accounts, friends, trips = [] }: Lookups, forFriend?: string): EntryView {
   const cat = categories.find((c) => c.id === e.categoryId);
-  const acc = (id?: string) => accounts.find((a) => a.id === id)?.name;
+  const trip = e.tripId ? trips.find((t) => t.id === e.tripId) : undefined;
+  const acctObj = (id?: string) => accounts.find((a) => a.id === id);
+  const acc = (id?: string) => acctObj(id)?.name;
   const fname = (id?: string) => friends.find((f) => f.id === id)?.name ?? 'Friend';
-  const base = { currency: e.currency, cat, kind: e.kind };
+  const base = { currency: e.currency, cat, trip, kind: e.kind };
+  const fromAcct = acctObj(e.accountId);
+  const toAcct = acctObj(e.toAccountId);
+  const billedSecondary = e.accountAmount && fromAcct && fromAcct.currency !== e.currency
+    ? formatCurrency(e.accountAmount, fromAcct.currency)
+    : undefined;
 
   if (forFriend) {
     const delta = friendDeltas(e).find(([id]) => id === forFriend)?.[1] ?? 0;
@@ -110,13 +121,20 @@ export function entryView(e: Entry, { categories, accounts, friends }: Lookups, 
   switch (e.kind) {
     case 'income':
       return { ...base, title: e.title || cat?.name || 'Income',
-        sub: [e.title && e.title !== cat?.name && cat?.name, acc(e.accountId)].filter(Boolean).join(' · '), amount: e.amount, sign: '+', tone: 'in' };
+        sub: [e.title && e.title !== cat?.name && cat?.name, acc(e.accountId)].filter(Boolean).join(' · '),
+        amount: e.amount, secondary: billedSecondary, sign: '+', tone: 'in' };
     case 'transfer':
-      return { ...base, title: e.title || 'Transfer',
-        sub: `${acc(e.accountId) ?? '?'} → ${acc(e.toAccountId) ?? '?'}`, amount: e.amount, sign: '', tone: 'muted' };
+      return {
+        ...base, title: e.title || 'Transfer',
+        sub: `${acc(e.accountId) ?? '?'} → ${acc(e.toAccountId) ?? '?'}`,
+        amount: e.amount,
+        secondary: e.toAmount && toAcct && toAcct.currency !== e.currency ? `→ ${formatCurrency(e.toAmount, toAcct.currency)}` : undefined,
+        sign: '', tone: 'muted',
+      };
     case 'settlement':
       return { ...base, title: e.title || `${fname(e.friendId)} repaid`,
-        sub: `${fname(e.friendId)} · ${acc(e.accountId) ?? 'offset, no money moved'}`, amount: e.amount, sign: e.accountId ? '+' : '', tone: e.accountId ? 'in' : 'muted' };
+        sub: `${fname(e.friendId)} · ${acc(e.accountId) ?? 'offset, no money moved'}`,
+        amount: e.amount, secondary: billedSecondary, sign: e.accountId ? '+' : '', tone: e.accountId ? 'in' : 'muted' };
     default: {
       const split = e.shares.length > 0;
       const mine = round2(e.amount - sharesTotal(e));
@@ -126,7 +144,9 @@ export function entryView(e: Entry, { categories, accounts, friends }: Lookups, 
         // Category only when the title isn't already the category name.
         sub: [e.title && e.title !== cat?.name && cat?.name, source, split && mine > 0 && `total ${formatCurrency(e.amount, e.currency)}`].filter(Boolean).join(' · '),
         // Receivable-only entries cost me nothing: show what's owed instead.
-        amount: mine > 0 || !split ? mine : sharesTotal(e), sign: mine > 0 || !split ? '-' : '', tone: mine > 0 || !split ? 'out' : 'muted',
+        amount: mine > 0 || !split ? mine : sharesTotal(e),
+        secondary: billedSecondary,
+        sign: mine > 0 || !split ? '-' : '', tone: mine > 0 || !split ? 'out' : 'muted',
       };
     }
   }

@@ -9,6 +9,10 @@ interface AmountInputProps {
   showNumpad: boolean;
   onToggleNumpad: () => void;
   currency: string;
+  /** Optional quick currency switcher pills shown inside the amount card header. */
+  currencies?: string[];
+  onCurrencyChange?: (currency: string) => void;
+  label?: string;
 }
 
 export const AmountInput: React.FC<AmountInputProps> = ({
@@ -17,6 +21,9 @@ export const AmountInput: React.FC<AmountInputProps> = ({
   showNumpad,
   onToggleNumpad,
   currency,
+  currencies,
+  onCurrencyChange,
+  label = 'Amount',
 }) => {
   const result = calculateExpression(amount);
   const handleNumpad = (val: string) => {
@@ -101,21 +108,45 @@ export const AmountInput: React.FC<AmountInputProps> = ({
 
   return (
     <div className="space-y-3">
-      <button
-        type="button"
-        onClick={onToggleNumpad}
-        aria-label={showNumpad ? 'Hide keypad' : 'Show keypad'}
-        className="w-full flex flex-col items-center justify-center py-5 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm"
-      >
-        <span className="text-xs font-bold uppercase tracking-widest text-gray-600 dark:text-zinc-400">Amount</span>
-        <span className="mt-1 flex items-baseline justify-center gap-1.5 px-4 break-all text-black dark:text-zinc-100">
-          <span className="text-2xl font-bold text-gray-600 dark:text-zinc-400">{symbol}</span>
-          <span className="text-5xl font-black tracking-tight tabular-nums">{shown}</span>
-        </span>
-        {isExpr && result.status === 'valid' && (
-          <span className="mt-1 text-sm font-bold text-gray-600 dark:text-zinc-400 tabular-nums">= {formatCurrency(result.value, currency)}</span>
+      <div className="w-full bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm overflow-hidden">
+        {currencies && currencies.length > 1 && onCurrencyChange && (
+          <div className="flex items-center justify-between px-4 pt-3 pb-1">
+            <span className="text-xs font-bold uppercase tracking-widest text-gray-600 dark:text-zinc-400">{label}</span>
+            <div className="flex border-2 border-black bg-neo-bg dark:bg-zinc-950 text-xs font-black" role="group" aria-label="Currency">
+              {currencies.map((c, idx) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={currency === c}
+                  onClick={() => onCurrencyChange(c)}
+                  className={`px-2.5 py-1 ${idx < currencies.length - 1 ? 'border-r-2 border-black' : ''} ${
+                    currency === c ? 'bg-neo-yellow text-black' : 'text-gray-600 dark:text-zinc-300'
+                  }`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
-      </button>
+        <button
+          type="button"
+          onClick={onToggleNumpad}
+          aria-label={showNumpad ? 'Hide keypad' : 'Show keypad'}
+          className={`w-full flex flex-col items-center justify-center ${currencies && currencies.length > 1 ? 'pt-2 pb-5' : 'py-5'}`}
+        >
+          {!(currencies && currencies.length > 1) && (
+            <span className="text-xs font-bold uppercase tracking-widest text-gray-600 dark:text-zinc-400">{label}</span>
+          )}
+          <span className="mt-1 flex items-baseline justify-center gap-1.5 px-4 break-all text-black dark:text-zinc-100">
+            <span className="text-2xl font-bold text-gray-600 dark:text-zinc-400">{symbol}</span>
+            <span className="text-5xl font-black tracking-tight tabular-nums">{shown}</span>
+          </span>
+          {isExpr && result.status === 'valid' && (
+            <span className="mt-1 text-sm font-bold text-gray-600 dark:text-zinc-400 tabular-nums">= {formatCurrency(result.value, currency)}</span>
+          )}
+        </button>
+      </div>
 
       {showNumpad && (
         <div className="grid grid-cols-4 gap-2">

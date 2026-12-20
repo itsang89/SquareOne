@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Settings, Moon, Sun, Monitor, Download, Trash2, HelpCircle, ChevronRight, Edit3, LogOut, KeyRound, Tags, Repeat } from 'lucide-react';
+import { Settings, Moon, Sun, Monitor, Download, Trash2, HelpCircle, ChevronRight, Edit3, LogOut, KeyRound, Tags, Repeat, Plane } from 'lucide-react';
 import { NeoButton } from '../components/NeoButton';
 import { NeoInput } from '../components/NeoInput';
 import { NeoModal } from '../components/NeoModal';
@@ -348,6 +348,7 @@ export const Profile: React.FC = () => {
               );
               const group = 'bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm divide-y divide-black/10 dark:divide-white/10';
               const links: { to: string; label: string; hint: string; icon: typeof Tags; bg: string }[] = [
+                { to: '/trips', label: 'Trips', hint: 'Exchange & travel budgets, auto-tag', icon: Plane, bg: 'bg-neo-blue' },
                 { to: '/settings/categories', label: 'Categories', hint: 'Names, icons and colours', icon: Tags, bg: 'bg-neo-yellow' },
                 { to: '/settings/subscriptions', label: 'Subscriptions', hint: 'Recurring bills logged automatically', icon: Repeat, bg: 'bg-neo-yellow' },
                 { to: '/profile/agent-access', label: 'Agent access', hint: 'Let Claude log entries for you', icon: KeyRound, bg: 'bg-neo-purple' },

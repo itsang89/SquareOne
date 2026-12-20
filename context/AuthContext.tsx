@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { User as SupabaseUser, Session, AuthError } from '@supabase/supabase-js';
 import { clearStoredSession, storedSession, supabase } from '../utils/supabase';
 import { clearCaches } from '../utils/offline';
+import { DEMO_USER, IS_DEMO_MODE } from '../utils/demoSeed';
 import { User } from '../types';
 
 // Build the hash-based redirect URL so Supabase lands inside the HashRouter SPA.
@@ -24,9 +25,9 @@ interface AuthContextType {
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(() => (IS_DEMO_MODE ? DEMO_USER : null));
   const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!IS_DEMO_MODE);
   const [isProcessing, setIsProcessing] = useState(false);
   const isLoadingProfileRef = useRef(false);
   // Monotonically-increasing counter used to detect and discard stale profile
@@ -92,6 +93,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Initialize auth state
   useEffect(() => {
+    if (IS_DEMO_MODE) return;
     let mounted = true;
 
     const initAuth = async () => {

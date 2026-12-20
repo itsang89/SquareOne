@@ -11,19 +11,24 @@ import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { useSearch } from '../context/SearchContext';
 import { rangeTotals, totalOwed, weekRange } from '../utils/calculations';
+import { computeTripStats, featuredTrip } from '../utils/trips';
+import { IS_DEMO_MODE } from '../utils/demoSeed';
 import { formatCurrency } from '../utils/formatters';
+import { hkd } from '../components/Charts/format';
 
 const iconBtn =
   'w-12 h-12 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm active:shadow-none active:translate-y-0.5 flex flex-col items-center justify-center gap-0.5 text-black dark:text-zinc-100';
 const iconLabel = 'text-[9px] font-black uppercase leading-none';
 
 export const Home: React.FC = () => {
-  const { friends, entries, accounts, categories, loading, error, refetch } = useAppContext();
+  const { friends, entries, accounts, categories, trips, activeTripId, loading, error, refetch } = useAppContext();
   const { user } = useAuth();
   const { openSearch } = useSearch();
 
   const owed = useMemo(() => totalOwed(entries), [entries]);
-  const lookups = useMemo(() => ({ accounts, categories, friends }), [accounts, categories, friends]);
+  const lookups = useMemo(() => ({ accounts, categories, friends, trips }), [accounts, categories, friends, trips]);
+  const pinTrip = useMemo(() => featuredTrip(trips, activeTripId), [trips, activeTripId]);
+  const pinStats = useMemo(() => (pinTrip ? computeTripStats(pinTrip, entries) : null), [pinTrip, entries]);
   const [week, setWeek] = useState(0); // 0 = this week, -1 = last week…
   const range = useMemo(() => weekRange(week), [week]);
   const weekEntries = useMemo(() => {
@@ -51,7 +56,43 @@ export const Home: React.FC = () => {
 
       <DataLoadErrorBanner error={error} loading={loading} onRetry={refetch} />
 
-      <div className="p-5 space-y-6">
+      <div className="p-5 space-y-5">
+        {IS_DEMO_MODE && (
+          <div className="bg-neo-purple/40 border-2 border-black px-3 py-2 text-xs font-bold text-black flex items-center justify-between">
+            <span>LOCAL DEMO SANDBOX · Not connected to live DB</span>
+            <Link to="/trips" className="underline font-black uppercase">Trips</Link>
+          </div>
+        )}
+
+        {pinTrip && pinStats && (
+          <Link
+            to={`/trips?id=${pinTrip.id}`}
+            className="bg-neo-blue border-2 border-black shadow-neo p-3.5 flex items-center justify-between gap-3 text-black active:translate-y-0.5 active:shadow-neo-sm transition-all"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 bg-white border-2 border-black grid place-items-center text-lg shrink-0">
+                {pinTrip.icon || '✈️'}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-black text-sm uppercase tracking-wide truncate">{pinTrip.name}</span>
+                  {activeTripId === pinTrip.id && (
+                    <span className="px-1.5 py-0.5 bg-neo-green border border-black text-[10px] font-black uppercase">
+                      Auto-tag ON
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs font-bold text-black/80 mt-0.5 tabular-nums truncate">
+                  {hkd(pinStats.totalHkd)}
+                  {pinTrip.budgetHkd ? ` / ${hkd(pinTrip.budgetHkd)}` : ''}
+                  {` · ${pinTrip.defaultCurrency} default`}
+                </p>
+              </div>
+            </div>
+            <ChevronRight size={20} strokeWidth={2.5} className="shrink-0" />
+          </Link>
+        )}
+
         <MonthSummary />
 
         <section>

@@ -38,7 +38,7 @@ begin
   end loop;
 
   -- New tables: RLS on, API roles can use them, anon cannot.
-  foreach fn in array array['accounts', 'categories', 'entries', 'entry_shares', 'subscriptions'] loop
+  foreach fn in array array['accounts', 'categories', 'trips', 'entries', 'entry_shares', 'subscriptions'] loop
     assert (select relrowsecurity from pg_class where oid = ('public.' || fn)::regclass), fn || ' lost RLS';
     assert has_table_privilege('authenticated', 'public.' || fn, 'select, insert, update, delete'), fn || ': authenticated lacks access';
     assert not has_table_privilege('anon', 'public.' || fn, 'select'), fn || ': anon can read';

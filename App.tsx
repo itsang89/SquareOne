@@ -21,6 +21,7 @@ const Ledger = lazy(() => import('./screens/Ledger').then(m => ({ default: m.Led
 const Wallet = lazy(() => import('./screens/Wallet').then(m => ({ default: m.Wallet })));
 const Charts = lazy(() => import('./screens/Charts').then(m => ({ default: m.Charts })));
 const Categories = lazy(() => import('./screens/Categories').then(m => ({ default: m.Categories })));
+const Trips = lazy(() => import('./screens/Trips').then(m => ({ default: m.Trips })));
 const Subscriptions = lazy(() => import('./screens/Subscriptions').then(m => ({ default: m.Subscriptions })));
 const Profile = lazy(() => import('./screens/Profile').then(m => ({ default: m.Profile })));
 const AgentAccess = lazy(() => import('./screens/AgentAccess').then(m => ({ default: m.AgentAccess })));
@@ -118,6 +119,14 @@ const AppContent: React.FC = () => {
             element={
               <ProtectedRoute>
                 <Charts />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/trips"
+            element={
+              <ProtectedRoute>
+                <Trips />
               </ProtectedRoute>
             }
           />

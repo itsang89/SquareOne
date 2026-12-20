@@ -27,7 +27,7 @@ const shiftMonth = (m: string, by: number) => {
  * Params: q, kind, category, account, friend, month (YYYY-MM | all).
  */
 export const Ledger: React.FC = () => {
-  const { entries, accounts, categories, friends, loading, error, refetch } = useAppContext();
+  const { entries, accounts, categories, friends, trips, loading, error, refetch } = useAppContext();
   const [params, setParams] = useSearchParams();
   const [showFilters, setShowFilters] = useState(false);
   const [limit, setLimit] = useState(PAGE);
@@ -38,7 +38,8 @@ export const Ledger: React.FC = () => {
   const category = params.get('category') ?? '';
   const account = params.get('account') ?? '';
   const friend = params.get('friend') ?? '';
-  const filterCount = [kind, category, account, friend].filter(Boolean).length;
+  const trip = params.get('trip') ?? '';
+  const filterCount = [kind, category, account, friend, trip].filter(Boolean).length;
 
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -47,7 +48,7 @@ export const Ledger: React.FC = () => {
     setLimit(PAGE);
   };
 
-  const lookups = useMemo(() => ({ accounts, categories, friends }), [accounts, categories, friends]);
+  const lookups = useMemo(() => ({ accounts, categories, friends, trips }), [accounts, categories, friends, trips]);
 
   const filtered = useMemo(() => {
     const nq = normalizeSearchQuery(q);
@@ -57,9 +58,12 @@ export const Ledger: React.FC = () => {
       if (category && e.categoryId !== category) return false;
       if (account && e.accountId !== account && e.toAccountId !== account) return false;
       if (friend && e.friendId !== friend && !e.shares.some((s) => s.friendId === friend)) return false;
+      if (trip === 'normal' && e.tripId) return false;
+      if (trip === 'trips' && !e.tripId) return false;
+      if (trip && trip !== 'normal' && trip !== 'trips' && e.tripId !== trip) return false;
       return !nq || matchesEntryQuery(e, nq, lookups);
     });
-  }, [entries, q, month, kind, category, account, friend, lookups]);
+  }, [entries, q, month, kind, category, account, friend, trip, lookups]);
 
   const totals = useMemo(() => {
     if (month === 'all') return rangeTotals(filtered);
@@ -69,14 +73,21 @@ export const Ledger: React.FC = () => {
 
   const clearFilters = () => {
     const next = new URLSearchParams(params);
-    ['q', 'kind', 'category', 'account', 'friend'].forEach((k) => next.delete(k));
+    ['q', 'kind', 'category', 'account', 'friend', 'trip'].forEach((k) => next.delete(k));
     setParams(next, { replace: true });
+  };
+  const tripLabel = (id: string) => {
+    if (id === 'normal') return 'Normal HK';
+    if (id === 'trips') return 'All trips';
+    const t = trips.find((x) => x.id === id);
+    return t ? `${t.icon ? `${t.icon} ` : ''}${t.name}` : 'Trip';
   };
   const activeChips = [
     kind && { key: 'kind', label: KIND_LABEL[kind as EntryKind] ?? kind },
     category && { key: 'category', label: categories.find((c) => c.id === category)?.name ?? 'Category' },
     account && { key: 'account', label: accounts.find((a) => a.id === account)?.name ?? 'Account' },
     friend && { key: 'friend', label: friends.find((f) => f.id === friend)?.name ?? 'Friend' },
+    trip && { key: 'trip', label: tripLabel(trip) },
   ].filter(Boolean) as { key: string; label: string }[];
 
   const monthText = month === 'all' ? 'All time'
@@ -144,6 +155,18 @@ export const Ledger: React.FC = () => {
               <option value="">All friends</option>
               {friends.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
             </select>
+            {trips.length > 0 && (
+              <select aria-label="Trip" className={`${SELECT_CLASS} col-span-2`} value={trip} onChange={(e) => set('trip', e.target.value)}>
+                <option value="">All scopes (Normal + Trips)</option>
+                <option value="normal">Normal HK (excl. trips)</option>
+                <option value="trips">All trips</option>
+                {trips.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.icon ? `${t.icon} ` : ''}{t.name}{t.archived ? ' (archived)' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         )}
 

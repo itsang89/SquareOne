@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { NeoCard } from '../components/NeoCard';
 import { DataLoadErrorBanner } from '../components/DataLoadErrorBanner';
@@ -9,7 +10,9 @@ import { NetWorthChart, type NWPoint } from '../components/Charts/NetWorthChart'
 import {
   dailySeries, monthlySeries, monthRange, netWorthSeries, totalsByCategory, yearRange,
 } from '../utils/calculations';
+import { filterByScope } from '../utils/trips';
 import { latestFx } from '../utils/entryUi';
+import type { SpendScope } from '../types';
 
 type Tab = 'expense' | 'income' | 'trend' | 'networth';
 const TABS: [Tab, string][] = [['expense', 'Expenses'], ['income', 'Income'], ['trend', 'Trend'], ['networth', 'Net worth']];
@@ -17,11 +20,23 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const endOf = (d: Date) => new Date(d.getTime() - 1); // last ms before d
 
 export const Charts: React.FC = () => {
-  const { entries, categories, accounts, loading, error, refetch } = useAppContext();
+  const { entries, categories, accounts, trips, loading, error, refetch } = useAppContext();
+  const [params, setParams] = useSearchParams();
   const today = new Date();
   const [tab, setTab] = useState<Tab>('expense');
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState<number | null>(today.getMonth()); // null = whole year
+
+  const liveTrips = useMemo(() => trips.filter((t) => !t.archived), [trips]);
+  const hasTrips = liveTrips.length > 0 || entries.some((e) => Boolean(e.tripId));
+  const rawScope = params.get('trip') ?? (hasTrips ? 'all' : 'all');
+  const scope: SpendScope = !hasTrips ? 'all' : rawScope;
+  const setScope = (next: SpendScope) => {
+    const p = new URLSearchParams(params);
+    if (next === 'all') p.delete('trip'); else p.set('trip', next);
+    setParams(p, { replace: true });
+  };
+  const scopedEntries = useMemo(() => filterByScope(entries, scope), [entries, scope]);
 
   const range = useMemo(() => (month === null ? yearRange(year) : monthRange(year, month)), [year, month]);
   const isCurrent = year === today.getFullYear() && (month === null || month === today.getMonth());
@@ -35,10 +50,10 @@ export const Charts: React.FC = () => {
 
   const data = useMemo(() => {
     const now = new Date(); // re-read on every entries refresh, so the "now" point includes just-recorded entries
-    const cats = (k: 'expense' | 'income') => totalsByCategory(entries, k, range);
-    const series = month === null ? monthlySeries(entries, year) : dailySeries(entries, year, month);
+    const cats = (k: 'expense' | 'income') => totalsByCategory(k === 'expense' ? scopedEntries : entries, k, range);
+    const series = month === null ? monthlySeries(scopedEntries, year) : dailySeries(scopedEntries, year, month);
     const elapsed = Math.ceil((Math.min(now.getTime(), range.to.getTime()) - range.from.getTime()) / 86_400_000);
-    // Net worth: opening value (before the period) + one point per month-end (year) or day-end (month), none in the future.
+    // Net worth always reflects total accounts + friends (all entries).
     const ends: { at: Date; label: string }[] = [];
     if (month === null) for (let m = 0; m < 12; m++) ends.push({ at: endOf(new Date(year, m + 1, 1)), label: MONTHS[m] });
     else for (let d = 1; d <= new Date(year, month + 1, 0).getDate(); d++) ends.push({ at: endOf(new Date(year, month, d + 1)), label: String(d) });
@@ -49,7 +64,7 @@ export const Charts: React.FC = () => {
     const nw = netWorthSeries(accounts, entries, [endOf(range.from), ...pts.map((p) => p.at)], latestFx(entries));
     const points: NWPoint[] = nw.map((p, i) => ({ label: i === 0 ? '' : pts[i - 1].label, value: p.value }));
     return { expense: cats('expense'), income: cats('income'), series, elapsed, points };
-  }, [entries, accounts, year, month, range]);
+  }, [entries, scopedEntries, accounts, year, month, range]);
 
   const title = month === null ? String(year) : `${MONTHS[month]} ${year}`;
   const arrow = 'w-11 h-11 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm flex items-center justify-center active:shadow-neo-pressed disabled:opacity-30 text-black dark:text-zinc-100';
@@ -96,10 +111,33 @@ export const Charts: React.FC = () => {
         ))}
       </div>
 
+      {hasTrips && (tab === 'expense' || tab === 'trend') && (
+        <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4" aria-label="Trip scope">
+          {([
+            ['all', 'All'],
+            ['normal', 'Normal HK'],
+            ...liveTrips.map((t) => [t.id, `${t.icon ? `${t.icon} ` : ''}${t.name}`] as [SpendScope, string]),
+            ['trips', 'All trips'],
+          ] as [SpendScope, string][]).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={scope === k}
+              onClick={() => setScope(k)}
+              className={`shrink-0 px-2.5 py-1 border-2 border-black font-bold text-xs ${
+                scope === k ? 'bg-neo-blue text-black shadow-neo-sm' : 'bg-white dark:bg-zinc-900'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {loading && entries.length === 0 ? (
         <NeoCard className="h-56 animate-pulse" />
       ) : tab === 'expense' || tab === 'income' ? (
-        <CategoryBreakdown kind={tab} rows={data[tab]} entries={entries} categories={categories} range={range} />
+        <CategoryBreakdown kind={tab} rows={data[tab]} entries={tab === 'expense' ? scopedEntries : entries} categories={categories} range={range} />
       ) : tab === 'trend' ? (
         <TrendChart series={data.series} daily={month !== null} days={data.elapsed} />
       ) : (

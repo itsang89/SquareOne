@@ -59,17 +59,18 @@ export const incomeAmount = (e: Entry): number => (e.kind === 'income' ? round2(
 /** Account movements an entry causes: [accountId, signed delta in account currency]. */
 export function accountDeltas(e: Entry): [string, number][] {
   const out: [string, number][] = [];
+  const acctAmt = e.accountAmount ?? e.amount;
   switch (e.kind) {
     case 'expense':
-      if (e.accountId) out.push([e.accountId, -e.amount]);
+      if (e.accountId) out.push([e.accountId, -acctAmt]);
       break;
     case 'income':
     case 'settlement':
-      if (e.accountId) out.push([e.accountId, e.amount]);
+      if (e.accountId) out.push([e.accountId, acctAmt]);
       break;
     case 'transfer':
       if (e.accountId) out.push([e.accountId, -e.amount]);
-      if (e.toAccountId) out.push([e.toAccountId, e.amount]);
+      if (e.toAccountId) out.push([e.toAccountId, e.toAmount ?? e.amount]);
       break;
   }
   return out;

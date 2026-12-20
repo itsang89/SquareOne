@@ -121,19 +121,18 @@ $$;
 revoke execute on function public.save_entry(jsonb, jsonb) from public, anon;
 grant execute on function public.save_entry(jsonb, jsonb) to authenticated;
 
--- Keep account balance calculations in agent stats aligned with account_amount and to_amount.
-create or replace function public.clear_my_data() returns void
-language plpgsql security invoker set search_path = '' as $$
-declare uid uuid := auth.uid();
+-- Include trips when clearing a user's ledger data.
+create or replace function public.clear_user_data(p_user uuid) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare removed integer;
 begin
-  if uid is null then raise sqlstate 'PT401' using message = 'Sign in first.'; end if;
-  delete from public.entry_shares where user_id = uid;
-  delete from public.entries where user_id = uid;
-  delete from public.subscriptions where user_id = uid;
-  delete from public.trips where user_id = uid;
-  delete from public.friends where user_id = uid;
-  delete from public.transactions where user_id = uid;
+  delete from public.entries where user_id = p_user;
+  get diagnostics removed = row_count;
+  delete from public.subscriptions where user_id = p_user;
+  delete from public.trips where user_id = p_user;
+  delete from public.friends where user_id = p_user;
+  delete from public.transactions where user_id = p_user; -- frozen legacy snapshot goes too
+  return removed;
 end;
 $$;
-revoke execute on function public.clear_my_data() from public, anon;
-grant execute on function public.clear_my_data() to authenticated;
+revoke execute on function public.clear_user_data(uuid) from public, anon, authenticated, service_role;

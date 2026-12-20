@@ -11,6 +11,7 @@ import { useToast } from '../components/ToastContext';
 import { accountBalances, netWorth, round2, totalOwed } from '../utils/calculations';
 import { latestFx } from '../utils/entryUi';
 import { formatCurrency } from '../utils/formatters';
+import { hkd } from '../components/Charts/format';
 import type { Account } from '../types';
 
 const UNTRACKED = 'Untracked';
@@ -28,7 +29,8 @@ export const Wallet: React.FC = () => {
   const [actual, setActual] = useState('');
 
   const balances = useMemo(() => accountBalances(accounts, entries), [accounts, entries]);
-  const worth = useMemo(() => netWorth(accounts, entries, latestFx(entries)), [accounts, entries]);
+  const fx = useMemo(() => latestFx(entries, accounts), [accounts, entries]);
+  const worth = useMemo(() => netWorth(accounts, entries, fx), [accounts, entries, fx]);
   const owed = useMemo(() => totalOwed(entries), [entries]);
   const live = accounts.filter((a) => !a.archived);
   const archived = accounts.filter((a) => a.archived);
@@ -55,7 +57,7 @@ export const Wallet: React.FC = () => {
   const reconDiff = recon && reconValid ? round2(target - (reconBase.get(recon.id) ?? 0)) : 0;
   const reconSaved = entries.some((e) => e.id === reconId); // this session's adjustment already landed (e.g. lost response)
   const reconPending = !!recon && entries.some((e) => e.pending && (e.accountId === recon.id || e.toAccountId === recon.id));
-  const reconFx = recon?.currency === 'HKD' ? 1 : recon ? latestFx(entries.filter((e) => !e.pending))[recon.currency] : undefined;
+  const reconFx = recon?.currency === 'HKD' ? 1 : recon ? latestFx(entries.filter((e) => !e.pending), accounts)[recon.currency] : undefined;
   const reconReason = !online ? 'You are offline. Reconcile needs a connection.'
     : reconPending ? 'Wait for pending entries on this account to sync.'
     : !reconFx ? `No ${recon?.currency} rate yet. Log an entry in ${recon?.currency} first.` : !reconValid ? 'Enter the actual balance.' : reconDiff === 0 && !reconSaved ? 'Matches the app balance.' : '';
@@ -98,19 +100,22 @@ export const Wallet: React.FC = () => {
 
   const row = (a: Account) => (
     <li key={a.id} className={`flex items-stretch bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm ${a.archived ? 'opacity-60' : ''}`}>
-      <Link to={`/ledger?account=${a.id}&month=all`} className="flex-1 min-w-0 flex items-center justify-between gap-3 p-4">
+      <Link to={`/ledger?account=${a.id}&month=all`} className="flex-1 min-w-0 flex items-center justify-between gap-2 p-3">
         <span className="min-w-0">
-          <span className="block font-bold text-lg leading-tight truncate dark:text-zinc-100">{a.name}</span>
-          <span className="block text-xs font-medium text-gray-600">{a.currency}{a.archived ? ' · archived' : ''}</span>
+          <span className="block font-bold text-base leading-tight break-words dark:text-zinc-100">{a.name}</span>
+          <span className="block text-xs font-medium text-gray-600 dark:text-zinc-400">
+            {a.currency}{a.archived ? ' · archived' : ''}
+            {a.currency !== 'HKD' && !!balances.get(a.id) && (fx[a.currency] ? ` · ≈ ${hkd((balances.get(a.id) ?? 0) * fx[a.currency])}` : ' · no rate, counted 1:1')}
+          </span>
         </span>
         <span className={`font-black text-lg tabular-nums shrink-0 ${(balances.get(a.id) ?? 0) < 0 ? 'text-neo-danger' : 'dark:text-zinc-100'}`}>
           {formatCurrency(balances.get(a.id) ?? 0, a.currency)}
         </span>
       </Link>
-      <button type="button" onClick={() => open(a)} aria-label={`Edit ${a.name}`} className="w-12 grid place-items-center border-l-2 border-black dark:text-zinc-100 hover:bg-neo-yellow/40">
+      <button type="button" onClick={() => open(a)} aria-label={`Edit ${a.name}`} className="w-11 shrink-0 grid place-items-center border-l-2 border-black dark:text-zinc-100 hover:bg-neo-yellow/40">
         <Pencil size={16} />
       </button>
-      <button type="button" onClick={() => { setRecon(a); setReconId(crypto.randomUUID()); setActual(String(balances.get(a.id) ?? 0)); }} aria-label={`Reconcile ${a.name}`} className="w-12 grid place-items-center border-l-2 border-black dark:text-zinc-100 hover:bg-neo-yellow/40">
+      <button type="button" onClick={() => { setRecon(a); setReconId(crypto.randomUUID()); setActual(String(balances.get(a.id) ?? 0)); }} aria-label={`Reconcile ${a.name}`} className="w-11 shrink-0 grid place-items-center border-l-2 border-black dark:text-zinc-100 hover:bg-neo-yellow/40">
         <Scale size={16} />
       </button>
     </li>

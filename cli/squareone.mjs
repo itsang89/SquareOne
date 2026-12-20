@@ -114,6 +114,8 @@ MANAGE
   accounts delete --id A                    Needs browser approval; only for accounts with no entries
   categories add --name N [--kind expense|income] [--icon E] [--color #hex] | edit --id C [--name] [--icon] [--color] [--archive|--unarchive]
   subscriptions add --title T --amount N --cadence weekly|monthly|yearly --next-date D [--kind expense|income] [--category C] [--account A]
+                    [--currency C] [--fx-rate N]   currency = the account's (HKD without one); a different one is refused.
+                                            Foreign without --fx-rate: your latest booked or bank-implied rate, else an error.
                                             --next-date = date of the next charge (today if the user gave none)
   subscriptions edit --id S [fields] | pause --id S [--resume]
   friends add --name N | edit --id F [--name N] | delete --id F (needs browser approval)

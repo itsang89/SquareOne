@@ -19,16 +19,14 @@ export const EntryRow: React.FC<{ entry: Entry; lookups: Lookups; forFriend?: st
       <span className="flex items-center gap-3">
         <CategoryTile category={v.cat} kind={v.kind} />
         <span className="flex-1 min-w-0">
-          <span className="flex items-center gap-1.5 min-w-0">
-            <span className="font-bold text-[15px] leading-tight truncate dark:text-zinc-100">{v.title}</span>
+          <span className="block font-bold text-[15px] leading-tight line-clamp-2 break-words dark:text-zinc-100">{v.title}</span>
+          <span className="block text-xs font-medium text-gray-600 dark:text-zinc-400 line-clamp-2 mt-0.5">
+            {entry.pending && <span className="mr-1 px-1 border border-black bg-neo-yellow text-black text-[10px] font-black uppercase">Pending sync</span>}
             {v.trip && !forFriend && (
-              <span className="shrink-0 px-1.5 py-0.5 bg-neo-blue/40 border border-black text-[10px] font-black uppercase text-black leading-none">
+              <span className="mr-1 px-1 border border-black bg-neo-blue text-black text-[10px] font-black uppercase whitespace-nowrap">
                 {v.trip.icon ? `${v.trip.icon} ` : ''}{v.trip.name}
               </span>
             )}
-          </span>
-          <span className="block text-xs font-medium text-gray-600 dark:text-zinc-400 line-clamp-2 mt-0.5">
-            {entry.pending && <span className="mr-1 px-1 border border-black bg-neo-yellow text-black text-[10px] font-black uppercase">Pending sync</span>}
             {v.sub || '—'}
           </span>
         </span>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categoriesByUse, dayToIso, entryView, lastUsedAccountId, splitEqual, tooSmallToSplit } from './entryUi';
+import { categoriesByUse, dayToIso, entryView, lastUsedAccountId, latestFx, splitEqual, tooSmallToSplit } from './entryUi';
 import { localDay } from './calculations';
 import type { Account, Category, Entry, Friend } from '../types';
 
@@ -67,5 +67,49 @@ describe('entryUi', () => {
     const cat = categories[0];
     expect(entryView(e({ accountId: 'a1', categoryId: cat.id, title: cat.name }), lookups).sub).not.toContain(cat.name);
     expect(entryView(e({ accountId: 'a1', categoryId: cat.id, title: 'Lunch' }), lookups).sub).toContain(cat.name);
+  });
+});
+
+describe('latestFx', () => {
+  const accounts = [
+    { id: 'hk', name: 'HSBC', currency: 'HKD', archived: false, sort: 0 },
+    { id: 'gb', name: 'Monzo', currency: 'GBP', archived: false, sort: 1 },
+  ];
+  const topUp = {
+    id: 't', kind: 'transfer' as const, occurredAt: '2026-12-02T00:00:00Z', title: '', amount: 10000, currency: 'HKD',
+    fxRate: 1, accountId: 'hk', toAccountId: 'gb', toAmount: 985.5, shares: [],
+  };
+
+  it('implies a rate from a top-up when nothing is booked in that currency', () => {
+    expect(latestFx([topUp], accounts)).toEqual({ HKD: 1, GBP: 10.147133 });
+  });
+
+  it('prefers a booked rate, even an older one', () => {
+    const coffee = { ...topUp, id: 'c', kind: 'expense' as const, occurredAt: '2026-12-01T00:00:00Z', currency: 'GBP', fxRate: 10, amount: 3, accountId: 'gb', toAccountId: undefined, toAmount: undefined };
+    expect(latestFx([topUp, coffee], accounts).GBP).toBe(10);
+  });
+});
+
+describe('tooSmallToSplit rounding up', () => {
+  it('rejects shares that would exceed the total', () => {
+    expect(tooSmallToSplit(0.03, 5)).toBe(true); // 0.01 × 5 > 0.03
+    expect(tooSmallToSplit(100, 2)).toBe(false);
+  });
+});
+
+describe('latestFx rounding', () => {
+  const accounts = [{ id: 'gb', name: 'Monzo', currency: 'GBP', archived: false, sort: 0 }];
+  const entry = { id: 't', kind: 'transfer' as const, occurredAt: '2026-12-02T00:00:00Z', title: '', amount: 1024.04, currency: 'HKD', fxRate: 1, toAccountId: 'gb', toAmount: 128, shares: [] };
+
+  it('rounds ties like Postgres and ignores a rate that rounds to zero', () => {
+    expect(latestFx([entry], accounts).GBP).toBe(8.000313);
+    expect(latestFx([{ ...entry, amount: 0.01, toAmount: 100000 }], accounts).GBP).toBeUndefined();
+  });
+});
+
+describe('latestFx unset rates', () => {
+  it('skips a foreign entry stored at 1:1', () => {
+    const base = { kind: 'expense' as const, occurredAt: '2026-12-02T00:00:00Z', title: '', amount: 10, currency: 'GBP', shares: [] };
+    expect(latestFx([{ ...base, id: 'a', fxRate: 1 }, { ...base, id: 'b', fxRate: 10.12 }]).GBP).toBe(10.12);
   });
 });

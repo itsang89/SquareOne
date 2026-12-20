@@ -61,7 +61,7 @@ export const NeoModal: React.FC<NeoModalProps> = ({
               <motion.button
                 onClick={onClose}
                 aria-label="Close dialog"
-                className="p-1 border-2 border-transparent"
+                className="p-2 border-2 border-transparent"
                 whileHover={{
                   backgroundColor: 'rgba(0,0,0,0.1)',
                   borderColor: '#000',

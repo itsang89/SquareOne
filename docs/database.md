@@ -29,4 +29,4 @@ Realtime requires the six live tables in the `supabase_realtime` publication. Th
 
 ## Subscription posting
 
-The pg_cron job `post-due-subscriptions` runs `post_due_subscriptions()` daily at 00:00 UTC (08:00 Hong Kong time). It posts each missed due date for active subscriptions and advances `next_date`. The request ID is deterministic for each subscription and due date. Each subscription runs in a separate subtransaction. Failures are logged and retried on the next run.
+The pg_cron job `post-due-subscriptions` runs `post_due_subscriptions()` daily at 00:00 UTC (08:00 Hong Kong time). A foreign rule stored at a rate of 1 posts with the latest known rate, or 1 if none is known. It posts each missed due date for active subscriptions and advances `next_date`. The request ID is deterministic for each subscription and due date. Each subscription runs in a separate subtransaction. Failures are logged and retried on the next run.

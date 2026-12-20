@@ -165,7 +165,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [trips, setTrips] = useState<Trip[]>(() => demoSeed?.trips ?? []);
   const [activeTripIdState, setActiveTripIdState] = useState<string | null>(() => {
     const stored = loadActiveTripId();
-    return stored ?? (demoSeed?.defaultActiveTripId ?? null);
+    return stored ?? (IS_DEMO_MODE ? demoSeed?.defaultActiveTripId ?? null : null);
   });
   const [entries, setEntries] = useState<Entry[]>(() => demoSeed?.entries ?? []);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>(() => demoSeed?.subscriptions ?? []);
@@ -616,47 +616,86 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // ---- Subscriptions ----
   const addSubscription = useCallback<AppContextType['addSubscription']>(
-    (input) => write('adding subscription', async (uid) => {
-      const { data, error } = await supabase.from('subscriptions')
-        .insert({ user_id: uid, ...subscriptionRow({ currency: 'HKD', fxRate: 1, active: true, ...input }) })
-        .select('id').single();
-      if (error) throw error;
-      return { id: data.id as string };
-    }),
+    (input) => {
+      if (IS_DEMO_MODE) {
+        const id = crypto.randomUUID();
+        setSubscriptions((prev) => [...prev, { currency: 'HKD', fxRate: 1, active: true, ...input, id }]);
+        return Promise.resolve({ success: true, id });
+      }
+      return write('adding subscription', async (uid) => {
+        const { data, error } = await supabase.from('subscriptions')
+          .insert({ user_id: uid, ...subscriptionRow({ currency: 'HKD', fxRate: 1, active: true, ...input }) })
+          .select('id').single();
+        if (error) throw error;
+        return { id: data.id as string };
+      });
+    },
     [write]
   );
   const updateSubscription = useCallback<AppContextType['updateSubscription']>(
-    (id, u) => write('updating subscription', async (uid) =>
-      ok(await supabase.from('subscriptions').update(subscriptionRow(u)).eq('id', id).eq('user_id', uid))),
+    (id, u) => {
+      if (IS_DEMO_MODE) {
+        setSubscriptions((prev) => prev.map((s) => (s.id === id ? { ...s, ...u, nextDate: u.nextDate ?? s.nextDate } : s)));
+        return Promise.resolve({ success: true });
+      }
+      return write('updating subscription', async (uid) =>
+        ok(await supabase.from('subscriptions').update(subscriptionRow(u)).eq('id', id).eq('user_id', uid)));
+    },
     [write]
   );
   const deleteSubscription = useCallback(
-    (id: string) => write('deleting subscription', async (uid) => ok(await supabase.from('subscriptions').delete().eq('id', id).eq('user_id', uid))),
+    (id: string) => {
+      if (IS_DEMO_MODE) {
+        setSubscriptions((prev) => prev.filter((s) => s.id !== id));
+        return Promise.resolve({ success: true });
+      }
+      return write('deleting subscription', async (uid) => ok(await supabase.from('subscriptions').delete().eq('id', id).eq('user_id', uid)));
+    },
     [write]
   );
 
   // ---- Friends ----
   const addFriend = useCallback<AppContextType['addFriend']>(
-    (f) => write('adding friend', async (uid) => {
-      const { data, error } = await supabase.from('friends').insert({ user_id: uid, name: f.name, avatar: f.avatar || null }).select('id').single();
-      if (error) throw error;
-      return { id: data.id as string };
-    }),
-    [write]
+    (f) => {
+      if (IS_DEMO_MODE) {
+        const id = crypto.randomUUID();
+        setFriendRows((prev) => [{ id, user_id: user?.id ?? '', name: f.name, avatar: f.avatar || null }, ...prev]);
+        return Promise.resolve({ success: true, id });
+      }
+      return write('adding friend', async (uid) => {
+        const { data, error } = await supabase.from('friends').insert({ user_id: uid, name: f.name, avatar: f.avatar || null }).select('id').single();
+        if (error) throw error;
+        return { id: data.id as string };
+      });
+    },
+    [write, user]
   );
   const updateFriend = useCallback<AppContextType['updateFriend']>(
-    (friendId, updates) => write('updating friend', async (uid) => {
+    (friendId, updates) => {
       const row: { name?: string; avatar?: string } = {};
       if (updates.name !== undefined) row.name = updates.name;
       if (updates.avatar !== undefined) row.avatar = updates.avatar;
-      ok(await supabase.from('friends').update(row).eq('id', friendId).eq('user_id', uid));
-    }),
+      if (IS_DEMO_MODE) {
+        setFriendRows((prev) => prev.map((f) => (f.id === friendId ? { ...f, ...row } : f)));
+        return Promise.resolve({ success: true });
+      }
+      return write('updating friend', async (uid) => ok(await supabase.from('friends').update(row).eq('id', friendId).eq('user_id', uid)));
+    },
     [write]
   );
   // The database refuses to delete a friend that has any entries or shares (it would rewrite history).
   const deleteFriend = useCallback(
-    (friendId: string) => write('deleting friend', async (uid) => ok(await supabase.from('friends').delete().eq('id', friendId).eq('user_id', uid))),
-    [write]
+    (friendId: string) => {
+      if (IS_DEMO_MODE) {
+        if (entries.some((e) => e.friendId === friendId || e.shares.some((s) => s.friendId === friendId))) {
+          return Promise.resolve({ success: false, error: new Error('This friend has history and cannot be deleted.') });
+        }
+        setFriendRows((prev) => prev.filter((f) => f.id !== friendId));
+        return Promise.resolve({ success: true });
+      }
+      return write('deleting friend', async (uid) => ok(await supabase.from('friends').delete().eq('id', friendId).eq('user_id', uid)));
+    },
+    [write, entries]
   );
   const getFriendById = useCallback((friendId: string) => friends.find((f) => f.id === friendId), [friends]);
 

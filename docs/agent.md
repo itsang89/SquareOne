@@ -48,8 +48,8 @@ node cli/squareone.mjs entries undo --delete-request-id "$DELETE_REQUEST_ID"
 | Trips | `trips list [--all]`, `add --name N [--icon --start-date --end-date --currency --budget]`, `edit --id T [same fields] [--clear-budget --clear-start-date --clear-end-date]`, `archive --id T [--unarchive]`, `stats --id T [--tz]` |
 | Accounts | `accounts list [--all]`, `add`, `edit`, `archive [--unarchive]`, `reconcile --id A --balance N [--dry-run]`, `delete` (needs approval; only when the account has no entries and no active subscription) |
 | Categories | `categories list`, `add`, `edit` (`--archive`/`--unarchive`) |
-| Subscriptions | `subscriptions list`, `add`, `edit` (both take `--kind expense|income`; income needs an account), `pause [--resume]` |
-| Reports | `stats --month YYYY-MM` or `--from --to` [`--trip T` or `--scope normal|all|trips|T`] (my share only, HKD, by category), `balances` (accounts, net worth, friends owe me) |
+| Subscriptions | `subscriptions list`, `add`, `edit` (both take `--kind expense|income`; income needs an account), `pause [--resume]`. A subscription is billed in its account's currency (HKD without an account); a different `--currency` is refused. A foreign one takes `--fx-rate` (HKD per 1 unit), else the rule's own rate, else your latest booked or bank-implied rate |
+| Reports | `stats --month YYYY-MM` or `--from --to` [`--trip T` or `--scope normal|all|trips|T`] (my share only, HKD, by category), `balances` (accounts, net worth, friends owe me; a foreign currency uses the latest booked rate, else the rate implied by the last top-up or billed amount) |
 | Friends & profile | `friends list` (with balances), `add`, `edit`, `delete` (needs approval; refused when the friend has any entries or shares); `profile show|edit` |
 | Data | `data export [--format csv]`, `data clear` (both need approval) |
 

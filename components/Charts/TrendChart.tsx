@@ -48,7 +48,7 @@ export const TrendChart: React.FC<Props> = ({ series, daily, days }) => {
         {stat('Avg / day', expense / Math.max(days, 1))}
       </NeoCard>
       <NeoCard className="h-64 px-1 text-black dark:text-zinc-300">
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
           <BarChart data={series} maxBarSize={28} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" strokeOpacity={0.2} />
             <XAxis

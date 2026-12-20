@@ -144,6 +144,18 @@ export function computeTripStats(
   };
 }
 
+/** One short status for a dated trip: "Starts in 18 days", "12 days left", "Ended". */
+export function tripCountdown(trip: Trip, today = localDay(new Date().toISOString())): string | null {
+  const now = dayNum(today);
+  const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
+  const start = dayNum(trip.startDate ?? '');
+  const end = dayNum(trip.endDate ?? '');
+  if (now < start) return `Starts in ${days(start - now)}`;
+  if (now > end) return 'Ended';
+  if (now === end) return 'Last day';
+  return end > now ? `${days(end - now)} left` : null;
+}
+
 /** Total HKD spent across all other trips (e.g. weekend Europe trips while viewing Exeter). */
 export function otherTripsTotalHkd(excludeTripId: string, entries: Entry[]): number {
   let sum = 0;
@@ -162,4 +174,17 @@ export function featuredTrip(trips: Trip[], activeTripId: string | null): Trip |
     if (active) return active;
   }
   return live[0];
+}
+
+/** True when an active trip should auto-tag new expenses on `day` (YYYY-MM-DD).
+ *  Undated trips always match; dated trips only auto-tag inside [startDate, endDate] inclusive. */
+export function tripAutoTagsOnDay(trip: Trip | undefined, day = localDay(new Date().toISOString())): boolean {
+  if (!trip || trip.archived) return false;
+  const now = dayNum(day);
+  if (!Number.isFinite(now)) return false;
+  const start = dayNum(trip.startDate ?? '');
+  const end = dayNum(trip.endDate ?? '');
+  if (Number.isFinite(start) && now < start) return false;
+  if (Number.isFinite(end) && now > end) return false;
+  return true;
 }

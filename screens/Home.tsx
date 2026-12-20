@@ -11,7 +11,8 @@ import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { useSearch } from '../context/SearchContext';
 import { rangeTotals, totalOwed, weekRange } from '../utils/calculations';
-import { computeTripStats, featuredTrip } from '../utils/trips';
+import { computeTripStats, featuredTrip, tripCountdown } from '../utils/trips';
+import { latestFx } from '../utils/entryUi';
 import { IS_DEMO_MODE } from '../utils/demoSeed';
 import { formatCurrency } from '../utils/formatters';
 import { hkd } from '../components/Charts/format';
@@ -29,6 +30,13 @@ export const Home: React.FC = () => {
   const lookups = useMemo(() => ({ accounts, categories, friends, trips }), [accounts, categories, friends, trips]);
   const pinTrip = useMemo(() => featuredTrip(trips, activeTripId), [trips, activeTripId]);
   const pinStats = useMemo(() => (pinTrip ? computeTripStats(pinTrip, entries) : null), [pinTrip, entries]);
+  // "Starts in 18 days · £1.00 = HK$10.12"
+  const pinStatus = useMemo(() => {
+    if (!pinTrip) return '';
+    const c = pinTrip.defaultCurrency;
+    const rate = c === 'HKD' ? undefined : latestFx(entries, accounts)[c];
+    return [tripCountdown(pinTrip), rate && `${formatCurrency(1, c)} = HK$${Number(rate.toFixed(4))}`].filter(Boolean).join(' · ');
+  }, [pinTrip, entries, accounts]);
   const [week, setWeek] = useState(0); // 0 = this week, -1 = last week…
   const range = useMemo(() => weekRange(week), [week]);
   const weekEntries = useMemo(() => {
@@ -60,7 +68,7 @@ export const Home: React.FC = () => {
         {IS_DEMO_MODE && (
           <div className="bg-neo-purple/40 border-2 border-black px-3 py-2 text-xs font-bold text-black flex items-center justify-between">
             <span>LOCAL DEMO SANDBOX · Not connected to live DB</span>
-            <Link to="/trips" className="underline font-black uppercase">Trips</Link>
+            <Link to="/trips" className="underline font-black uppercase py-3 -my-3">Trips</Link>
           </div>
         )}
 
@@ -87,6 +95,7 @@ export const Home: React.FC = () => {
                   {pinTrip.budgetHkd ? ` / ${hkd(pinTrip.budgetHkd)}` : ''}
                   {` · ${pinTrip.defaultCurrency} default`}
                 </p>
+                {pinStatus && <p className="text-xs font-bold text-black/80 tabular-nums">{pinStatus}</p>}
               </div>
             </div>
             <ChevronRight size={20} strokeWidth={2.5} className="shrink-0" />
@@ -117,7 +126,7 @@ export const Home: React.FC = () => {
               Spent {formatCurrency(totals.expense)}
               {totals.income > 0 && <span className="text-neo-greenDark ml-3">Income {formatCurrency(totals.income)}</span>}
             </span>
-            <Link to="/ledger" className="text-xs font-bold uppercase underline decoration-2 dark:text-zinc-100">Ledger</Link>
+            <Link to="/ledger" className="text-xs font-bold uppercase underline decoration-2 py-3 -my-3 pl-3 dark:text-zinc-100">Ledger</Link>
           </div>
 
           {loading ? (

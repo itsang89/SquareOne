@@ -46,7 +46,7 @@ export const NetWorthChart: React.FC<Props> = ({ points, hasData, table }) => {
         </div>
       </NeoCard>
       <NeoCard className="h-60 px-1 text-black dark:text-zinc-300">
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
           <AreaChart data={shown} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" strokeOpacity={0.2} />
             <XAxis dataKey="label" tick={{ fill: 'currentColor', fontSize: 10 }} tickLine={false} interval="preserveStartEnd" />

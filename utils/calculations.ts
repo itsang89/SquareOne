@@ -9,7 +9,9 @@ import type { Account, Category, CategoryKind, Entry } from '../types';
  * - Day/month bucketing uses the device's local time.
  */
 
-export const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
+/** Round to cents, halves away from zero (like Postgres numeric). toPrecision drops float noise: 0.2 × 10.675 → 2.14. */
+export const round2 = (n: number): number =>
+  (Math.sign(n) * Math.round(Number((Math.abs(n) * 100).toPrecision(15)))) / 100 + 0;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export const localDay = (iso: string): string => {
@@ -17,6 +19,13 @@ export const localDay = (iso: string): string => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 export const localMonth = (iso: string): string => localDay(iso).slice(0, 7);
+
+/** amount × fxRate ÷ per, to 6 decimals in integers, so ties round like Postgres: 1024.04 / 128 → 8.000313. */
+export function exactRate(amount: number, fxRate: number, per: number): number {
+  const n = BigInt(Math.round(amount * 100)) * BigInt(Math.round(fxRate * 1e6));
+  const d = BigInt(Math.round(per * 100));
+  return n > 0 && d > 0 ? Number((n * BigInt(2) + d) / (d * BigInt(2))) / 1e6 : 0;
+}
 
 /** Half-open time range [from, to). */
 export interface DateRange {

@@ -75,6 +75,15 @@ describe('agent CLI trips and multi-currency', () => {
       operation: 'stats.get', payload: { month: '2026-12', scope: 'trips' } });
   });
 
+  it('leaves a subscription currency to the server unless given, and documents the rule', async () => {
+    const sent = await cli('subscriptions', 'add', '--title', 'SIM', '--amount', '10', '--cadence', 'monthly', '--next-date', '2027-01-07',
+      '--account', 'Monzo', '--request-id', 'r7');
+    expect(sent.payload).toEqual({ title: 'SIM', amount: '10', cadence: 'monthly', next_date: '2027-01-07', account: 'Monzo', request_id: 'r7' });
+    const { stdout } = await run('node', ['cli/squareone.mjs', '--help']);
+    expect(stdout).toContain("currency = the account's");
+    expect(stdout).toContain('--fx-rate');
+  });
+
   it('documents the new commands in --help', async () => {
     const { stdout } = await run('node', ['cli/squareone.mjs', '--help']);
     for (const text of ['trips add', 'trips stats', '--account-amount', '--to-amount', '--clear-trip', '--scope normal|all|trips|T']) {

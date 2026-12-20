@@ -68,6 +68,7 @@ export const AmountInput: React.FC<AmountInputProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return; // ⌘1, ⌘−, ⌘R belong to the browser
       const target = e.target as HTMLElement;
       if (target.closest?.('[role=dialog]') || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
 
@@ -119,7 +120,7 @@ export const AmountInput: React.FC<AmountInputProps> = ({
                   type="button"
                   aria-pressed={currency === c}
                   onClick={() => onCurrencyChange(c)}
-                  className={`px-2.5 py-1 ${idx < currencies.length - 1 ? 'border-r-2 border-black' : ''} ${
+                  className={`px-3 py-2.5 ${idx < currencies.length - 1 ? 'border-r-2 border-black' : ''} ${
                     currency === c ? 'bg-neo-yellow text-black' : 'text-gray-600 dark:text-zinc-300'
                   }`}
                 >

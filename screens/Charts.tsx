@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { NeoCard } from '../components/NeoCard';
@@ -12,6 +12,7 @@ import {
 } from '../utils/calculations';
 import { filterByScope } from '../utils/trips';
 import { latestFx } from '../utils/entryUi';
+import { formatPeriod, parsePeriod } from '../utils/chartParams';
 import type { SpendScope } from '../types';
 
 type Tab = 'expense' | 'income' | 'trend' | 'networth';
@@ -23,30 +24,31 @@ export const Charts: React.FC = () => {
   const { entries, categories, accounts, trips, loading, error, refetch } = useAppContext();
   const [params, setParams] = useSearchParams();
   const today = new Date();
-  const [tab, setTab] = useState<Tab>('expense');
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState<number | null>(today.getMonth()); // null = whole year
+  const tab: Tab = TABS.find(([k]) => k === params.get('tab'))?.[0] ?? 'expense';
+  const { year, month } = parsePeriod(params.get('p'), today); // month null = whole year
+  const setParam = (key: string, value: string | null) => {
+    const p = new URLSearchParams(params);
+    if (value === null) p.delete(key); else p.set(key, value);
+    setParams(p, { replace: true });
+  };
+  const setTab = (t: Tab) => setParam('tab', t === 'expense' ? null : t);
+  const setPeriod = (y: number, m: number | null) => setParam('p', formatPeriod(y, m));
 
   const liveTrips = useMemo(() => trips.filter((t) => !t.archived), [trips]);
   const hasTrips = liveTrips.length > 0 || entries.some((e) => Boolean(e.tripId));
-  const rawScope = params.get('trip') ?? (hasTrips ? 'all' : 'all');
+  const rawScope = params.get('trip') ?? 'all';
   const scope: SpendScope = !hasTrips ? 'all' : rawScope;
-  const setScope = (next: SpendScope) => {
-    const p = new URLSearchParams(params);
-    if (next === 'all') p.delete('trip'); else p.set('trip', next);
-    setParams(p, { replace: true });
-  };
+  const setScope = (next: SpendScope) => setParam('trip', next === 'all' ? null : next);
   const scopedEntries = useMemo(() => filterByScope(entries, scope), [entries, scope]);
 
   const range = useMemo(() => (month === null ? yearRange(year) : monthRange(year, month)), [year, month]);
   const isCurrent = year === today.getFullYear() && (month === null || month === today.getMonth());
   const step = (dir: -1 | 1) => {
-    if (month === null) return setYear(year + dir);
+    if (month === null) return setPeriod(year + dir, null);
     const d = new Date(year, month + dir, 1);
-    setYear(d.getFullYear());
-    setMonth(d.getMonth());
+    setPeriod(d.getFullYear(), d.getMonth());
   };
-  const switchTo = (m: boolean) => setMonth(m ? (year === today.getFullYear() ? today.getMonth() : 0) : null);
+  const switchTo = (m: boolean) => setPeriod(year, m ? (year === today.getFullYear() ? today.getMonth() : 0) : null);
 
   const data = useMemo(() => {
     const now = new Date(); // re-read on every entries refresh, so the "now" point includes just-recorded entries
@@ -61,7 +63,7 @@ export const Charts: React.FC = () => {
     // keep the period containing "now" (its end is in the future) so the latest point shows current value
     const cur = ends.find((e) => e.at.getTime() > now.getTime());
     const pts = cur && range.from.getTime() <= now.getTime() ? [...past, { ...cur, at: now }] : past;
-    const nw = netWorthSeries(accounts, entries, [endOf(range.from), ...pts.map((p) => p.at)], latestFx(entries));
+    const nw = netWorthSeries(accounts, entries, [endOf(range.from), ...pts.map((p) => p.at)], latestFx(entries, accounts));
     const points: NWPoint[] = nw.map((p, i) => ({ label: i === 0 ? '' : pts[i - 1].label, value: p.value }));
     return { expense: cats('expense'), income: cats('income'), series, elapsed, points };
   }, [entries, scopedEntries, accounts, year, month, range]);
@@ -124,7 +126,7 @@ export const Charts: React.FC = () => {
               type="button"
               aria-pressed={scope === k}
               onClick={() => setScope(k)}
-              className={`shrink-0 px-2.5 py-1 border-2 border-black font-bold text-xs ${
+              className={`shrink-0 min-h-[44px] px-2.5 border-2 border-black font-bold text-xs ${
                 scope === k ? 'bg-neo-blue text-black shadow-neo-sm' : 'bg-white dark:bg-zinc-900'
               }`}
             >

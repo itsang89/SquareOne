@@ -121,7 +121,7 @@ export const FriendDetail: React.FC = () => {
         <div className="flex items-center gap-2 mb-6 z-10 bg-black/5 dark:bg-white/5 px-3 py-1 rounded-full border border-black/10 dark:border-white/10">
              <div className={`w-2.5 h-2.5 rounded-full border border-black dark:border-zinc-400 ${calculatedBalance >= 0 ? 'bg-neo-green' : 'bg-neo-red animate-pulse'}`}></div>
              <p className={`text-xs font-bold uppercase tracking-widest ${calculatedBalance >= 0 ? 'text-neo-greenDark' : 'text-neo-danger'}`}>
-                {calculatedBalance >= 0 ? 'Owes you' : 'You owe'}
+                {calculatedBalance === 0 ? 'Settled' : calculatedBalance > 0 ? 'Owes you' : 'You owe'}
              </p>
         </div>
 
@@ -203,7 +203,7 @@ export const FriendDetail: React.FC = () => {
         title="Delete Friend?"
       >
         <p className="font-bold text-gray-600 dark:text-zinc-400 mb-6 uppercase text-sm tracking-tight">
-          This will permanently delete {friend.name} and entries that only involve them. This action cannot be undone.
+          This permanently deletes {friend.name}. A friend with entries or splits can&apos;t be deleted. This cannot be undone.
         </p>
         <div className="flex gap-3">
           <NeoButton fullWidth onClick={() => setShowDeleteConfirm(false)} variant="neutral">Cancel</NeoButton>

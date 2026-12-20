@@ -1,5 +1,5 @@
 import type { Account, Category, CategoryKind, Entry, EntryKind, Friend, Trip } from '../types';
-import { friendDeltas, localDay, round2, sharesTotal } from './calculations';
+import { exactRate, friendDeltas, localDay, round2, sharesTotal } from './calculations';
 import { formatCurrency } from './formatters';
 
 export const KIND_LABEL: Record<EntryKind, string> = {
@@ -29,10 +29,23 @@ export function lastUsedAccountId(accounts: Account[], entries: Entry[]): string
   return accounts.find((a) => !a.archived)?.id;
 }
 
-/** Latest fx rate to HKD per currency, from newest entries. */
-export function latestFx(entries: Entry[]): Record<string, number> {
+/**
+ * Latest fx rate to HKD per currency, from newest entries. A currency nothing was booked in yet (e.g. only an
+ * HKD → GBP top-up) falls back to the newest rate implied by the bank amounts. Mirrors agent_fx_rate in SQL.
+ */
+export function latestFx(entries: Entry[], accounts: Account[] = []): Record<string, number> {
   const fx: Record<string, number> = {};
-  for (const e of entries) if (!(e.currency in fx)) fx[e.currency] = e.fxRate;
+  // A foreign rate of 1 is an unset one (old recurring rules posted that way), never a booked rate.
+  for (const e of entries) if (!(e.currency in fx) && (e.currency === 'HKD' || e.fxRate !== 1)) fx[e.currency] = e.fxRate;
+  const currencyOf = new Map(accounts.map((a) => [a.id, a.currency]));
+  for (const e of entries) {
+    for (const [id, amount] of [[e.accountId, e.accountAmount], [e.toAccountId, e.toAmount]] as const) {
+      const c = id ? currencyOf.get(id) : undefined;
+      if (!c || c === 'HKD' || !amount || c in fx) continue;
+      const rate = exactRate(e.amount, e.fxRate, amount);
+      if (rate > 0) fx[c] = rate;
+    }
+  }
   return fx;
 }
 
@@ -44,7 +57,9 @@ export function splitEqual(total: number, n: number): number {
   return n > 0 ? round2(total / (n + 1)) : 0;
 }
 
-export const tooSmallToSplit = (total: number, n: number): boolean => n > 0 && total > 0 && splitEqual(total, n) <= 0;
+/** Shares round to 0, or rounding up makes them exceed the total (e.g. 0.03 between me and 5). */
+export const tooSmallToSplit = (total: number, n: number): boolean =>
+  n > 0 && total > 0 && (splitEqual(total, n) <= 0 || round2(splitEqual(total, n) * n) > total);
 
 /** Local YYYY-MM-DD → ISO timestamp. Keeps the original time-of-day when the day is unchanged; else noon. */
 export function dayToIso(day: string, original?: string): string {
@@ -113,7 +128,7 @@ export function entryView(e: Entry, { categories, accounts, friends, trips = [] 
     const sign = repay && e.accountId ? '+' : '';
     return {
       ...base, title: e.title || cat?.name || KIND_LABEL[e.kind],
-      sub: e.kind === 'settlement' ? (acc(e.accountId) ?? 'Offset') : `of ${e.amount.toFixed(2)}${acc(e.accountId) ? ` · ${acc(e.accountId)}` : ''}`,
+      sub: e.kind === 'settlement' ? (acc(e.accountId) ?? 'Offset') : `of ${formatCurrency(e.amount, e.currency)}${acc(e.accountId) ? ` · ${acc(e.accountId)}` : ''}`,
       currency: 'HKD', amount: Math.abs(delta), sign, tone: repay ? (e.accountId ? 'in' : 'muted') : 'out',
     };
   }

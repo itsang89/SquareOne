@@ -13,7 +13,7 @@ import { DataLoadErrorBanner } from '../components/DataLoadErrorBanner';
 import { useAppContext } from '../context/AppContext';
 import { useToast } from '../components/ToastContext';
 import { categoryName, myExpense, round2, totalsByCategory } from '../utils/calculations';
-import { computeTripStats, isPreTripEntry, otherTripsTotalHkd } from '../utils/trips';
+import { computeTripStats, isPreTripEntry, otherTripsTotalHkd, tripAutoTagsOnDay } from '../utils/trips';
 import { formatCurrency } from '../utils/formatters';
 import { hkd } from '../components/Charts/format';
 import type { Trip } from '../types';
@@ -160,7 +160,12 @@ export const Trips: React.FC = () => {
       success('Auto-tag turned off', 'New entries will default to Normal HK');
     } else {
       setActiveTripId(selectedTrip.id);
-      success(`Auto-tag ON for ${selectedTrip.name}`, `New entries default to ${selectedTrip.defaultCurrency}`);
+      const detail = tripAutoTagsOnDay(selectedTrip)
+        ? `New entries default to ${selectedTrip.defaultCurrency}`
+        : selectedTrip.startDate
+          ? `Starts ${selectedTrip.startDate} — auto-tags ${selectedTrip.defaultCurrency} during trip dates`
+          : `Auto-tags ${selectedTrip.defaultCurrency} during trip dates`;
+      success(`Auto-tag ON for ${selectedTrip.name}`, detail);
     }
   };
 
@@ -245,7 +250,7 @@ export const Trips: React.FC = () => {
                       type="button"
                       onClick={() => openModal(selectedTrip)}
                       aria-label={`Edit ${selectedTrip.name}`}
-                      className="w-9 h-9 bg-white border-2 border-black grid place-items-center shrink-0"
+                      className="w-11 h-11 bg-white border-2 border-black grid place-items-center shrink-0"
                     >
                       <Pencil size={15} />
                     </button>
@@ -291,7 +296,7 @@ export const Trips: React.FC = () => {
                       <span className="block font-black text-base tabular-nums mt-0.5">{hkd(stats.preTripHkd)}</span>
                     </div>
                     <div className="bg-white border-2 border-black p-2">
-                      <span className="block text-[10px] font-bold uppercase text-gray-600">Side trips</span>
+                      <span className="block text-[10px] font-bold uppercase text-gray-600">Other trips</span>
                       <span className="block font-black text-base tabular-nums mt-0.5">{hkd(sideTripsHkd)}</span>
                     </div>
                   </div>
@@ -316,7 +321,7 @@ export const Trips: React.FC = () => {
                       role="switch"
                       aria-checked={isAutoTag}
                       onClick={toggleAutoTag}
-                      className={`px-3 py-1.5 border-2 border-black shadow-neo-sm font-black text-xs uppercase shrink-0 ${
+                      className={`min-h-[44px] min-w-[52px] px-3 border-2 border-black shadow-neo-sm font-black text-xs uppercase shrink-0 ${
                         isAutoTag ? 'bg-neo-green text-black' : 'bg-neo-bg dark:bg-zinc-800 dark:text-zinc-100'
                       }`}
                     >
@@ -338,7 +343,7 @@ export const Trips: React.FC = () => {
                         key={t.id}
                         type="button"
                         onClick={() => selectTab(t.id)}
-                        className="w-full flex items-center justify-between text-xs font-bold py-1 text-left hover:underline"
+                        className="w-full flex items-center justify-between text-xs font-bold py-3 text-left hover:underline"
                       >
                         <span>{t.icon ? `${t.icon} ` : ''}{t.name} ({s.count})</span>
                         <span className="font-black tabular-nums">{hkd(s.totalHkd)}</span>
@@ -356,7 +361,7 @@ export const Trips: React.FC = () => {
                   <span className="text-xs font-black uppercase tracking-wider dark:text-zinc-100">Where it went</span>
                   <Link
                     to={`/charts?trip=${selectedTrip ? selectedTrip.id : 'trips'}`}
-                    className="text-xs font-bold underline dark:text-zinc-100"
+                    className="text-xs font-bold underline py-3 -my-3 dark:text-zinc-100"
                   >
                     Open in Charts
                   </Link>
@@ -386,7 +391,7 @@ export const Trips: React.FC = () => {
                 </span>
                 <Link
                   to={`/ledger?trip=${selectedTrip ? selectedTrip.id : 'trips'}&month=all`}
-                  className="text-xs font-bold uppercase underline dark:text-zinc-100"
+                  className="text-xs font-bold uppercase underline py-3 -my-3 dark:text-zinc-100"
                 >
                   View in Ledger
                 </Link>
@@ -414,15 +419,13 @@ export const Trips: React.FC = () => {
                       <Link key={e.id} to={`/entry/${e.id}`} className="p-3 flex items-center gap-3 hover:bg-gray-50 dark:hover:bg-zinc-800">
                         <CategoryTile category={cat} kind={e.kind} />
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-sm truncate dark:text-zinc-100">{e.title || cat?.name || 'Expense'}</span>
+                          <span className="block font-bold text-sm line-clamp-2 break-words dark:text-zinc-100">{e.title || cat?.name || 'Expense'}</span>
+                          <span className="block text-xs text-gray-600 dark:text-zinc-400">
                             {pre && (
-                              <span className="shrink-0 px-1 bg-neo-purple/60 border border-black text-[9px] font-black uppercase text-black">
+                              <span className="mr-1 px-1 bg-neo-purple border border-black text-[9px] font-black uppercase text-black whitespace-nowrap">
                                 Pre-trip
                               </span>
                             )}
-                          </div>
-                          <span className="block text-xs text-gray-600 dark:text-zinc-400">
                             {dayStr}{acct ? ` · ${acct.name}` : ''}
                           </span>
                         </div>

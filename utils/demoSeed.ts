@@ -161,7 +161,10 @@ export function buildDemoSeed(): DemoSeed {
     categories,
     trips,
     entries,
-    subscriptions: [],
+    subscriptions: [
+      { id: 'sub-phone', kind: 'expense', title: 'Giffgaff SIM', amount: 10, currency: 'GBP', fxRate: 10.12,
+        categoryId: 'cat-shopping', accountId: 'acc-monzo', cadence: 'monthly', nextDate: dayOffset(20), active: true },
+    ],
     defaultActiveTripId: exeterId,
   };
 }

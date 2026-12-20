@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Entry, Trip } from '../types';
-import { computeTripStats, featuredTrip, filterByScope, isPreTripEntry, otherTripsTotalHkd } from './trips';
+import { computeTripStats, featuredTrip, filterByScope, isPreTripEntry, otherTripsTotalHkd, tripAutoTagsOnDay, tripCountdown } from './trips';
 
 const exeter: Trip = {
   id: 'trip-exeter',
@@ -82,5 +82,32 @@ describe('trips utilities', () => {
     expect(featuredTrip([exeter, paris], paris.id)?.id).toBe(paris.id);
     expect(featuredTrip([exeter, paris], null)?.id).toBe(exeter.id);
     expect(featuredTrip([{ ...exeter, archived: true }, paris], exeter.id)?.id).toBe(paris.id);
+  });
+});
+
+describe('tripCountdown', () => {
+  const trip = { id: 't', name: 'Exeter', startDate: '2027-01-08', endDate: '2027-01-10', defaultCurrency: 'GBP', archived: false };
+  it('counts down to the start, then to the end', () => {
+    expect(tripCountdown(trip, '2027-01-07')).toBe('Starts in 1 day');
+    expect(tripCountdown(trip, '2027-01-08')).toBe('2 days left');
+    expect(tripCountdown(trip, '2027-01-10')).toBe('Last day');
+    expect(tripCountdown(trip, '2027-01-11')).toBe('Ended');
+    expect(tripCountdown({ ...trip, startDate: undefined, endDate: undefined }, '2027-01-11')).toBeNull();
+  });
+});
+
+describe('tripAutoTagsOnDay', () => {
+  it('auto-tags dated trips only within [startDate, endDate] inclusive', () => {
+    expect(tripAutoTagsOnDay(exeter, '2027-01-06')).toBe(false);
+    expect(tripAutoTagsOnDay(exeter, '2027-01-07')).toBe(true);
+    expect(tripAutoTagsOnDay(exeter, '2027-03-15')).toBe(true);
+    expect(tripAutoTagsOnDay(exeter, '2027-06-05')).toBe(true);
+    expect(tripAutoTagsOnDay(exeter, '2027-06-06')).toBe(false);
+  });
+
+  it('auto-tags undated trips and never auto-tags archived or missing trips', () => {
+    expect(tripAutoTagsOnDay({ ...exeter, startDate: undefined, endDate: undefined }, '2026-12-21')).toBe(true);
+    expect(tripAutoTagsOnDay({ ...exeter, archived: true }, '2027-01-10')).toBe(false);
+    expect(tripAutoTagsOnDay(undefined, '2027-01-10')).toBe(false);
   });
 });

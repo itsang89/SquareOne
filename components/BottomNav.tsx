@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useLocation, Link } from 'react-router-dom';
 import { Home, Plus, BookOpen, PieChart, Wallet, LucideIcon } from 'lucide-react';
 
@@ -32,6 +32,9 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon: Icon, label, isActive }) =>
 export const BottomNav: React.FC = () => {
   const location = useLocation();
   const path = location.pathname;
+  // The Charts tab lives in the URL; come back to the same view.
+  const [chartsSearch, setChartsSearch] = useState('');
+  if (path === '/charts' && location.search !== chartsSearch) setChartsSearch(location.search);
 
   // Hide on login and the full-screen add/edit entry form
   if (['/', '/login', '/add'].includes(path) || path.startsWith('/entry/')) return null;
@@ -60,7 +63,7 @@ export const BottomNav: React.FC = () => {
             </Link>
         </div>
 
-        <NavItem to="/charts" icon={PieChart} label="Charts" isActive={path === '/charts'} />
+        <NavItem to={`/charts${chartsSearch}`} icon={PieChart} label="Charts" isActive={path === '/charts'} />
         <NavItem to="/wallet" icon={Wallet} label="Wallet" isActive={path === '/wallet'} />
       </div>
     </nav>

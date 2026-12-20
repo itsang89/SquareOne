@@ -61,7 +61,7 @@ export const MonthSummary: React.FC = () => {
 
   return (
     <NeoCard color="bg-white dark:bg-zinc-900 text-black dark:text-zinc-100" className="space-y-3">
-      <button type="button" onClick={toggle} aria-expanded={!collapsed} className="w-full flex items-center justify-between gap-2 text-left">
+      <button type="button" onClick={toggle} aria-expanded={!collapsed} className="w-full flex items-center justify-between gap-2 text-left py-3 -my-3">
         <span className="text-xs font-black uppercase tracking-wider">This month</span>
         <span className="flex items-center gap-2">
           {collapsed && <span className="font-black">{hkd(cur.expense)} spent</span>}
@@ -84,7 +84,7 @@ export const MonthSummary: React.FC = () => {
                   role="tab"
                   aria-selected={effectiveScope === key}
                   onClick={() => setScope(key)}
-                  className={`py-1.5 px-1 truncate ${i < 2 ? 'border-r-2 border-black' : ''} ${
+                  className={`py-3 px-1 truncate ${i < 2 ? 'border-r-2 border-black' : ''} ${
                     effectiveScope === key ? 'bg-neo-yellow text-black' : 'text-gray-700 dark:text-zinc-300'
                   }`}
                 >

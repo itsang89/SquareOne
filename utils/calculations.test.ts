@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   accountBalances, categoryEntries, dailySeries, friendBalance, friendBalancesMap, getLastActivity, monthlySeries, monthRange,
-  myExpense, pctChange, netWorth, netWorthSeries, rangeTotals, totalOwed, totalOwing, totalsByCategory, weekRange, yearRange,
-} from './calculations';
+  myExpense, pctChange, netWorth, netWorthSeries, rangeTotals, totalOwed, totalOwing, totalsByCategory, weekRange, yearRange, round2 } from './calculations';
 import type { Account, Entry } from '../types';
 
 let n = 0;
@@ -236,5 +235,15 @@ describe('multi-currency accountAmount and cross-currency transfers', () => {
     expect(bal.get('mox')).toBe(10000);
     expect(bal.get('monzo')).toBe(985.5);
     expect(rangeTotals(es)).toEqual({ expense: 0, income: 20000, net: 20000 });
+  });
+});
+
+describe('round2 half cents', () => {
+  it('rounds halves up like Postgres numeric, despite float noise', () => {
+    expect(round2(0.2 * 10.675)).toBe(2.14);
+    expect(round2(1.005)).toBe(1.01);
+    expect(round2(-0.2 * 10.675)).toBe(-2.14);
+    expect(round2(2.1349)).toBe(2.13);
+    expect(Object.is(round2(-0.001), 0)).toBe(true);
   });
 });

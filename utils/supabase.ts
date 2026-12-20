@@ -1,4 +1,5 @@
 import { createClient, type Session } from '@supabase/supabase-js';
+import { IS_DEMO_MODE } from './demoSeed';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -7,7 +8,12 @@ if (!supabaseUrl || !supabaseAnonKey) {
   throw new Error('Missing Supabase environment variables. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY');
 }
 
+/** Demo mode never reaches the configured project, whichever screen asks. */
+const demoFetch: typeof fetch = async () =>
+  new Response(JSON.stringify({ message: 'Demo mode: nothing is sent to Supabase.' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  ...(IS_DEMO_MODE && { global: { fetch: demoFetch } }),
   auth: {
     storage: {
       getItem: (key: string) => {

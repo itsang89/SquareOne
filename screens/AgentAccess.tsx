@@ -7,6 +7,7 @@ import { NeoInput } from '../components/NeoInput';
 import { useAuth } from '../context/AuthContext';
 import { defaultScopes, permissionLabels } from '../utils/agentPermissions';
 import { supabase } from '../utils/supabase';
+import { IS_DEMO_MODE } from '../utils/demoSeed';
 
 type AgentToken = {
   id: string;
@@ -40,7 +41,7 @@ const activityLabels: Record<string, string> = {
 export function AgentAccess() {
   const { user } = useAuth();
   const userId = user?.id;
-  const [tokens, setTokens] = useState<AgentToken[] | null>(null);
+  const [tokens, setTokens] = useState<AgentToken[] | null>(IS_DEMO_MODE ? [] : null);
   const [edits, setEdits] = useState<AgentEdit[]>([]);
   const [label, setLabel] = useState('');
   const [scopes, setScopes] = useState(defaultScopes);
@@ -53,7 +54,7 @@ export function AgentAccess() {
   const [allActivity, setAllActivity] = useState(false);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || IS_DEMO_MODE) return;
     const controller = new AbortController();
     void Promise.all([
       supabase.from('agent_tokens').select('id,label,scopes,expires_at,refresh_expires_at,revoked_at')
@@ -192,6 +193,7 @@ export function AgentAccess() {
         <div className="w-10" />
       </header>
       <main className="mx-auto max-w-2xl p-5 flex flex-col gap-6">
+        {IS_DEMO_MODE && <p className="border-2 border-black bg-neo-purple/40 p-3 text-sm font-bold">Demo mode: agent connections are off.</p>}
         <NeoCard>
           <h2 className="font-black uppercase mb-2">Connect an agent</h2>
           <p className="text-sm mb-3">Send these instructions to your agent. Open the link it gives you and approve the permissions you want.</p>
@@ -218,7 +220,7 @@ export function AgentAccess() {
                 <NeoInput label="Token name" aria-label="Token name" value={label} onChange={(event) => setLabel(event.target.value)}
                   maxLength={60} required disabled={!!pending} />
                 <AgentPermissions value={scopes} onChange={setScopes} disabled={!!pending} />
-                <NeoButton type="submit" disabled={!!pending || tokens === null || scopes.length === 0 || !label.trim()}
+                <NeoButton type="submit" disabled={IS_DEMO_MODE || !!pending || tokens === null || scopes.length === 0 || !label.trim()}
                   isLoading={pending === 'create'}>Create token</NeoButton>
               </form>
             )}
@@ -241,7 +243,7 @@ export function AgentAccess() {
         <NeoCard>
           <div className="flex items-center justify-between gap-3 mb-2">
             <h2 className="font-black uppercase">Recent agent activity</h2>
-            <button type="button" className="text-sm font-bold underline" disabled={!!pending} onClick={() => {
+            <button type="button" className="text-sm font-bold underline disabled:opacity-40" disabled={IS_DEMO_MODE || !!pending} onClick={() => {
               setError('');
               setTokens(null);
               setRefresh((value) => value + 1);

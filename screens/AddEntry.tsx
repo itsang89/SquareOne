@@ -16,11 +16,12 @@ import { useDraftBack } from '../components/AddEntry/useDraftBack';
 import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
 import { useToast } from '../components/ToastContext';
-import { accountBalances, localDay, round2 } from '../utils/calculations';
+import { accountBalances, exactRate, localDay, round2 } from '../utils/calculations';
 import { calculateExpression } from '../utils/calculator';
 import { entryFxKey, fetchEntryFx, parseEntryFxRate, type EntryFx } from '../utils/entryFx';
-import { offsetAmount, recentEntryTemplates, settlementAmount } from '../utils/entryForm';
+import { boundText, offsetAmount, recentEntryTemplates, settlementAmount, type BoundText } from '../utils/entryForm';
 import { categoriesByUse, dayLabel, dayToIso, KIND_LABEL, lastUsedAccountId, latestFx, splitEqual, tooSmallToSplit } from '../utils/entryUi';
+import { tripAutoTagsOnDay } from '../utils/trips';
 import { formatCurrency } from '../utils/formatters';
 import { PRESET_AVATARS } from '../constants';
 import type { Entry, EntryKind } from '../types';
@@ -69,21 +70,25 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   const [amountAuto, setAmountAuto] = useState(!source); // true until the user types: lets picking a friend prefill
   const [showNumpad, setShowNumpad] = useState(!source && presetBalance <= 0);
   const [categoryId, setCategoryId] = useState(source?.categoryId);
+  // A form left open past midnight keeps its original "today".
+  const [[today, yesterday]] = useState(() => [localDay(new Date().toISOString()), localDay(new Date(Date.now() - 864e5).toISOString())]);
   const liveTrips = useMemo(() => trips.filter((t) => !t.archived || t.id === source?.tripId), [trips, source?.tripId]);
+  const activeTrip = activeTripId ? trips.find((t) => t.id === activeTripId) : undefined;
+  const autoTripId = tripAutoTagsOnDay(activeTrip, today) ? activeTrip?.id : undefined;
   const initialTripId = source
     ? source.tripId
-    : preset.tripId ?? (initialKind === 'expense' ? activeTripId ?? undefined : undefined);
+    : preset.tripId ?? (initialKind === 'expense' ? autoTripId : undefined);
   const [tripId, setTripId] = useState<string | undefined>(initialTripId);
   const [currencyOverride, setCurrencyOverride] = useState<string | undefined>(() => {
     if (source) return source.currency;
     if (initialTripId) return trips.find((t) => t.id === initialTripId)?.defaultCurrency;
     return undefined;
   });
-  const [accountAmountDraft, setAccountAmountDraft] = useState<string | undefined>(() =>
-    source?.accountAmount != null ? String(source.accountAmount) : undefined
+  const [billDraft, setBillDraft] = useState<BoundText | undefined>(() =>
+    source?.accountAmount != null ? { text: String(source.accountAmount), amount: source.amount } : undefined
   );
-  const [toAmountText, setToAmountText] = useState<string>(() =>
-    source?.toAmount != null ? String(source.toAmount) : ''
+  const [toDraft, setToDraft] = useState<BoundText | undefined>(() =>
+    source?.toAmount != null ? { text: String(source.toAmount), amount: source.amount } : undefined
   );
   const [paidByFriend, setPaidByFriend] = useState(
     Boolean((source?.kind === 'expense' && source.friendId) || preset.paidByFriendId)
@@ -94,8 +99,6 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   );
   const [toAccountId, setToAccountId] = useState(source?.toAccountId);
   const [friendId, setFriendId] = useState(source?.friendId ?? preset.paidByFriendId ?? preset.friendId);
-  // A form left open past midnight keeps its original "today".
-  const [[today, yesterday]] = useState(() => [localDay(new Date().toISOString()), localDay(new Date(Date.now() - 864e5).toISOString())]);
   const [day, setDay] = useState(entry ? localDay(entry.occurredAt) : today);
   const [title, setTitle] = useState(source?.title ?? '');
   const [note, setNote] = useState(source?.note ?? '');
@@ -135,7 +138,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     return [...set];
   }, [account?.currency, selectedTrip?.defaultCurrency, currency]);
 
-  const lastFx = latestFx(entries)[currency];
+  const lastFx = latestFx(entries, accounts)[currency];
   const savedFx = entry && currency === entry.currency && fromId === entry.accountId && day === localDay(entry.occurredAt)
     ? String(entry.fxRate) : undefined;
   const fxKey = entryFxKey(currency, day);
@@ -169,6 +172,15 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   const evaluated = calculateExpression(amount);
   const total = evaluated.status === 'valid' ? evaluated.value : 0;
 
+  const accountAmountDraft = boundText(billDraft, total);
+  const toAmountText = boundText(toDraft, total) ?? '';
+  // Cross-currency transfer received amount (e.g. HKD -> GBP).
+  const parsedToAmount = isCrossCurrencyTransfer && /^\d{1,9}(\.\d{1,2})?$/.test(toAmountText.trim())
+    ? Number(toAmountText.trim())
+    : 0;
+  // Moving foreign money into HKD, the bank amounts are the rate (same as agent_save_entry).
+  const rateFromReceived = isCrossCurrencyTransfer && currency !== 'HKD' && toAccount?.currency === 'HKD';
+
   // Foreign spend on an account (e.g. GBP on Mox HKD): compute or override exact billed accountAmount.
   const autoAccountAmount = isForeignOnAccount && account?.currency === 'HKD' && total > 0 && baseFxRate > 0
     ? round2(total * baseFxRate)
@@ -180,22 +192,22 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     ? (accountAmountDraft !== undefined ? parsedAccountDraft : (autoAccountAmount ?? 0))
     : undefined;
   // When user overrides exact billed HKD on an HKD card, keep fxRate aligned so charts & card balance agree.
-  const fxRate = isForeignOnAccount && account?.currency === 'HKD' && accountAmountDraft !== undefined && parsedAccountDraft > 0 && total > 0
-    ? Number((parsedAccountDraft / total).toFixed(6))
-    : baseFxRate;
-
-  // Cross-currency transfer received amount (e.g. HKD -> GBP).
-  const parsedToAmount = isCrossCurrencyTransfer && /^\d{1,9}(\.\d{1,2})?$/.test(toAmountText.trim())
-    ? Number(toAmountText.trim())
-    : 0;
-  const balances = useMemo(() => (isCrossCurrencyTransfer ? accountBalances(accounts, entries) : null), [isCrossCurrencyTransfer, accounts, entries]);
+  const fxRate = rateFromReceived ? exactRate(parsedToAmount, 1, total)
+    : isForeignOnAccount && account?.currency === 'HKD' && accountAmountDraft !== undefined && parsedAccountDraft > 0 && total > 0
+      ? exactRate(parsedAccountDraft, 1, total)
+      : baseFxRate;
+  // Editing: preview from the balance without this transfer, or it would be counted twice.
+  const balances = useMemo(
+    () => (isCrossCurrencyTransfer ? accountBalances(accounts, entries.filter((e) => e.id !== entry?.id)) : null),
+    [isCrossCurrencyTransfer, accounts, entries, entry?.id]
+  );
 
   // A fetched rate can complete the conversion immediately. Confirm a typed rate by tapping Offset again.
   if (offsetPending && offsetRate > 0 && fxDraft === undefined && evaluated.status === 'valid') {
     setOffsetPending(false);
     setAccountId(null);
     setCurrencyOverride(undefined);
-    setAccountAmountDraft(undefined);
+    setBillDraft(undefined);
     setAmount(String(offsetAmount(total, offsetRate)));
     setFx(undefined);
   }
@@ -223,8 +235,8 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     : offsetPending && evaluated.status === 'valid' ? 'Tap Offset to convert at this rate'
     : offsetPending ? amountProblem
     : total <= 0 && !(amountAuto && balance > 0 && kind === 'settlement') ? amountProblem
-    : lookingUpFx ? 'Looking up exchange rate…'
-    : currency !== 'HKD' && !fxRate ? `Enter the ${currency} → HKD rate`
+    : lookingUpFx && !rateFromReceived ? 'Looking up exchange rate…'
+    : currency !== 'HKD' && !fxRate && !(rateFromReceived && !parsedToAmount) ? `Enter the ${currency} → HKD rate`
     : isForeignOnAccount && (!resolvedAccountAmount || resolvedAccountAmount <= 0) ? `Enter the ${account?.currency ?? ''} amount deducted from ${account?.name ?? 'account'}`
     : isCrossCurrencyTransfer && parsedToAmount <= 0 ? `Enter the ${toAccount?.currency ?? ''} amount received`
     : total <= 0 ? amountProblem
@@ -241,7 +253,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
 
   const pickCurrency = (next: string) => {
     setCurrencyOverride(next);
-    setAccountAmountDraft(undefined);
+    setBillDraft(undefined);
     if (next !== currency) setFx(undefined);
   };
 
@@ -253,7 +265,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
         if (t?.defaultCurrency) pickCurrency(t.defaultCurrency);
       } else {
         setCurrencyOverride(undefined);
-        setAccountAmountDraft(undefined);
+        setBillDraft(undefined);
       }
     }
   };
@@ -269,12 +281,12 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     }
     setPaidByFriend(false);
     setOffsetPending(false);
-    setAccountAmountDraft(undefined);
+    setBillDraft(undefined);
     const nextAcctCurrency = id ? accounts.find((a) => a.id === id)?.currency : 'HKD';
     // On transfer, currency follows source account; on expense/income, keep user's chosen currency if foreign!
-    if (kind === 'transfer' && nextAcctCurrency !== currency) {
+    if (kind === 'transfer' && (nextAcctCurrency !== currency || id === toId)) {
       setFx(undefined);
-      setToAmountText('');
+      setToDraft(undefined);
     }
     setAccountId(id);
   };
@@ -282,7 +294,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   const selectPaidByFriend = () => {
     setPaidByFriend(true);
     setAccountId(null);
-    setAccountAmountDraft(undefined);
+    setBillDraft(undefined);
     setSplitOn(false);
     setOffsetPending(false);
   };
@@ -322,7 +334,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     || paidByFriend !== Boolean(preset.paidByFriendId)
     || accountId !== (preset.paidByFriendId ? null : undefined) || toAccountId !== undefined
     || friendId !== (preset.paidByFriendId ?? preset.friendId)
-    || accountAmountDraft !== undefined || toAmountText !== ''
+    || billDraft !== undefined || toDraft !== undefined
     || offsetPending || day !== today || title !== '' || note !== '' || fx !== undefined || splitOn !== !!preset.splitFriendId
     || shareIds.join(',') !== (preset.splitFriendId ?? '') || mode !== 'equal' || Object.keys(custom).length > 0
   );
@@ -448,7 +460,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
             <Chip key={k} active={kind === k} color={color} onClick={() => {
               if (k !== kind) {
                 setOffsetPending(false);
-                setAccountAmountDraft(undefined);
+                setBillDraft(undefined);
                 if (k !== 'expense' && paidByFriend) {
                   setPaidByFriend(false);
                   if (accountId === null) setAccountId(undefined);
@@ -470,12 +482,12 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <FieldLabel>Trip / Context</FieldLabel>
-              {!entry && activeTripId && tripId === activeTripId && (
+              {!entry && autoTripId && tripId === autoTripId && (
                 <span className="text-[10px] font-black uppercase text-gray-600 dark:text-zinc-400 -mt-2">Auto from active trip</span>
               )}
             </div>
             <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-              <Chip active={!tripId} onClick={() => pickTrip(undefined)} className="!py-1.5 text-xs">
+              <Chip active={!tripId} onClick={() => pickTrip(undefined)} className="text-xs">
                 None (HK)
               </Chip>
               {liveTrips.map((t) => (
@@ -484,14 +496,14 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
                   active={tripId === t.id}
                   onClick={() => pickTrip(t.id)}
                   color="bg-neo-blue"
-                  className="!py-1.5 text-xs"
+                  className="text-xs"
                 >
                   {t.icon ? `${t.icon} ` : ''}{t.name}
                 </Chip>
               ))}
               <Link
                 to="/trips"
-                className="shrink-0 px-3 py-1.5 border-2 border-dashed border-black text-xs font-bold flex items-center bg-white dark:bg-zinc-900 dark:text-zinc-100"
+                className="shrink-0 px-3 py-2.5 border-2 border-dashed border-black text-xs font-bold flex items-center bg-white dark:bg-zinc-900 dark:text-zinc-100"
               >
                 + Trip
               </Link>
@@ -529,7 +541,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
                   aria-label={`Amount received in ${toAccount.currency}`}
                   placeholder="0.00"
                   value={toAmountText}
-                  onChange={(e) => setToAmountText(e.target.value.replace(/[^0-9.]/g, ''))}
+                  onChange={(e) => setToDraft({ text: e.target.value.replace(/[^0-9.]/g, ''), amount: total })}
                   className="w-full bg-white dark:bg-zinc-900 border-2 border-black px-3 py-2 text-2xl font-black tabular-nums text-black dark:text-zinc-100 focus:outline-none focus:shadow-neo-sm"
                 />
               </div>
@@ -676,10 +688,10 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
                       placeholder="rate"
                       value={accountAmountDraft !== undefined && fxRate > 0 ? String(Number(fxRate.toFixed(4))) : fxText}
                       onChange={(e) => {
-                        setAccountAmountDraft(undefined);
+                        setBillDraft(undefined);
                         setFx({ key: fxKey, text: e.target.value });
                       }}
-                      className="w-20 border-2 border-black px-1.5 py-1 text-right font-black tabular-nums bg-white dark:bg-zinc-900"
+                      className="w-20 border-2 border-black px-1.5 py-2 text-right font-black tabular-nums bg-white dark:bg-zinc-900"
                     />
                     <span>HKD</span>
                   </label>
@@ -691,8 +703,8 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
                     aria-label={`${account.name} billed amount in ${account.currency}`}
                     placeholder={autoAccountAmount ? String(autoAccountAmount) : '0.00'}
                     value={accountAmountDraft ?? (autoAccountAmount ? String(autoAccountAmount) : '')}
-                    onChange={(e) => setAccountAmountDraft(e.target.value.replace(/[^0-9.]/g, ''))}
-                    className="w-28 border-2 border-black px-2 py-1 text-right font-black text-sm tabular-nums bg-white dark:bg-zinc-900 shadow-neo-sm"
+                    onChange={(e) => setBillDraft({ text: e.target.value.replace(/[^0-9.]/g, ''), amount: total })}
+                    className="w-28 border-2 border-black px-2 py-2 text-right font-black text-sm tabular-nums bg-white dark:bg-zinc-900 shadow-neo-sm"
                   />
                 </label>
               </div>
@@ -700,7 +712,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
                 Stores {formatCurrency(total, currency)} natively. Edit the {account.currency} amount anytime to match your bank statement.
               </p>
             </div>
-          ) : currency !== 'HKD' && (
+          ) : currency !== 'HKD' && !rateFromReceived && (
             <label className="flex flex-wrap items-center gap-2 mt-2 text-xs font-bold uppercase dark:text-zinc-100">
               1 {currency} =
               <input
@@ -709,7 +721,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
                 placeholder="rate"
                 value={fxText}
                 onChange={(e) => setFx({ key: fxKey, text: e.target.value })}
-                className="w-24 border-2 border-black p-1 text-right bg-white dark:bg-zinc-900"
+                className="w-24 border-2 border-black p-2 text-right bg-white dark:bg-zinc-900"
               />
               HKD
               {fxLabel && <span className="text-gray-600 dark:text-zinc-400">({fxLabel})</span>}
@@ -721,7 +733,12 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
           <div className="space-y-3">
             <div>
               <FieldLabel>{hasMultiCurrencyAccounts ? 'To account (any currency)' : 'To account'}</FieldLabel>
-              {accountChips({ value: toId, from: otherAccounts, color: 'bg-neo-blue', onPick: (id) => { if (id) setToAccountId(id); } })}
+              {accountChips({ value: toId, from: otherAccounts, color: 'bg-neo-blue', onPick: (id) => {
+                if (!id) return;
+                // A received amount typed for one currency means nothing in another.
+                if (accounts.find((a) => a.id === id)?.currency !== toAccount?.currency) setToDraft(undefined);
+                setToAccountId(id);
+              } })}
             </div>
             {isCrossCurrencyTransfer && account && toAccount && balances && (
               <div className="bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm p-3.5 space-y-2 text-black dark:text-zinc-100">

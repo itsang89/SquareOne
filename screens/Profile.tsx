@@ -16,10 +16,11 @@ import { useToast } from '../components/ToastContext';
 import { springs, fadeIn, staggerContainer, staggerItem, bounceIn, moonRotate, sunRotateScale, monitorPulse } from '../utils/animations';
 import { useAnimations } from '../hooks/useAnimations';
 import { toCsv } from '../utils/csv';
+import { IS_DEMO_MODE } from '../utils/demoSeed';
 import { applyTheme, getStoredTheme, Theme } from '../utils/theme';
 
 export const Profile: React.FC = () => {
-  const { entries, friends, accounts, categories, refetch } = useAppContext();
+  const { entries, friends, accounts, categories, trips, refetch } = useAppContext();
   const { user, signOut, refreshUser } = useAuth();
   const { success, error: showError } = useToast();
   const navigate = useNavigate();
@@ -52,7 +53,7 @@ export const Profile: React.FC = () => {
           setJoinedDate(date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }));
         }
       };
-      loadProfile();
+      if (!IS_DEMO_MODE) void loadProfile();
     }
   }, [user]);
 
@@ -63,7 +64,7 @@ export const Profile: React.FC = () => {
   const handleExportCSV = () => {
     try {
       const name = (list: { id: string; name: string }[], id?: string) => list.find((x) => x.id === id)?.name ?? '';
-      const headers = ['Date', 'Kind', 'Title', 'Category', 'Account', 'To account', 'Amount', 'Currency', 'FX to HKD', 'Friend', 'Friend shares', 'Note'];
+      const headers = ['Date', 'Kind', 'Title', 'Category', 'Account', 'To account', 'Amount', 'Currency', 'FX to HKD', 'Friend', 'Friend shares', 'Note', 'Account amount', 'To amount', 'Trip'];
       const rows = entries.map(e => [
         new Date(e.occurredAt).toISOString(),
         e.kind,
@@ -77,6 +78,9 @@ export const Profile: React.FC = () => {
         name(friends, e.friendId),
         e.shares.map(sh => `${name(friends, sh.friendId)}:${sh.amount.toFixed(2)}`).join('; '),
         e.note || '',
+        e.accountAmount?.toFixed(2) ?? '',
+        e.toAmount?.toFixed(2) ?? '',
+        name(trips, e.tripId),
       ]);
 
       const csvContent = toCsv([headers, ...rows]);
@@ -96,6 +100,7 @@ export const Profile: React.FC = () => {
 
   const handleUpdateProfile = async () => {
     if (!user || !profileName.trim()) return;
+    if (IS_DEMO_MODE) return showError('Demo mode', 'Profile edits are off.');
 
     setIsUpdating(true);
     try {
@@ -123,6 +128,7 @@ export const Profile: React.FC = () => {
 
   const handleClearAllData = async () => {
     if (!user || clearText.trim() !== 'DELETE') return;
+    if (IS_DEMO_MODE) return showError('Demo mode', 'Nothing to clear. Reload to reset the sample data.');
 
     setIsUpdating(true);
     try {

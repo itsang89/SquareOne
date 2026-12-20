@@ -38,7 +38,7 @@ export const CategoryBreakdown: React.FC<Props> = ({ kind, rows, entries, catego
   return (
     <div className="space-y-4">
       <NeoCard className="relative h-56">
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 1 }}>
           <PieChart>
             <Pie
               data={rows.map((r) => ({ ...r }))}

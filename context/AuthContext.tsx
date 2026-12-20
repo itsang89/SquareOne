@@ -30,6 +30,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(!IS_DEMO_MODE);
   const [isProcessing, setIsProcessing] = useState(false);
   const isLoadingProfileRef = useRef(false);
+  /** ID of the user now signed in, readable from the auth listener. */
+  const userIdRef = useRef<string | null>(null);
   // Monotonically-increasing counter used to detect and discard stale profile
   // responses that arrive after a timeout fallback has already been applied.
   const profileRequestIdRef = useRef(0);
@@ -91,96 +93,79 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  /** Load the profile and set the user. If a newer request took over, that one finishes the job. */
+  const applyProfile = useCallback(async (supabaseUser: SupabaseUser) => {
+    const profile = await loadUserProfile(supabaseUser);
+    if (profile === null) return;
+    userIdRef.current = profile.id;
+    // Keep the same object when the identity hasn't changed, so downstream contexts don't re-fetch.
+    setUser((prev) => (prev?.id === profile.id ? prev : profile));
+    setLoading(false);
+  }, [loadUserProfile]);
+
+  const applySignedOut = useCallback(() => {
+    profileRequestIdRef.current++; // a profile still loading must not sign the user back in
+    userIdRef.current = null;
+    setSession(null);
+    setUser(null);
+    setLoading(false);
+  }, []);
+
   // Initialize auth state
   useEffect(() => {
     if (IS_DEMO_MODE) return;
     let mounted = true;
 
     const initAuth = async () => {
+      // Open straight from the saved session. getSession would first refresh an expired token, which on a dead
+      // connection takes ~50 s and then looks signed out. If the server refuses the refresh, SIGNED_OUT follows.
+      const saved = storedSession();
+      if (saved?.user) {
+        setSession(saved);
+        await applyProfile(saved.user);
+        return;
+      }
       try {
-        setLoading(true);
-        // Offline: getSession would try (and fail) to refresh an expired token and sign you out. Use the saved session.
-        const saved = navigator.onLine ? null : storedSession();
-        if (saved?.user) {
-          setSession(saved);
-          const profile = await loadUserProfile(saved.user);
-          if (mounted && profile !== null) setUser(profile);
-          return;
-        }
         const { data: { session }, error } = await supabase.auth.getSession();
-        
         if (error) throw error;
         if (!mounted) return;
-
+        if (!session?.user) return applySignedOut();
         setSession(session);
-        if (session?.user) {
-          const profile = await loadUserProfile(session.user);
-          // profile is null only when a newer request superseded this one; skip
-          if (mounted && profile !== null) setUser(profile);
-        } else {
-          if (mounted) setUser(null);
-        }
+        await applyProfile(session.user);
       } catch (error) {
         console.error('Auth initialization error:', error);
-        if (mounted) {
-          setUser(null);
-          setSession(null);
-        }
-      } finally {
-        if (mounted) setLoading(false);
+        if (mounted) applySignedOut();
       }
     };
 
-    initAuth();
+    void initAuth();
 
-    // Listen for auth changes
+    // Never await a Supabase call in this callback: it runs inside the auth lock those calls wait for,
+    // so every request would hang until the profile query times out.
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
-      // A failed token refresh while offline is not a sign-out; keep the user until the connection is back.
-      if (!session && event !== 'SIGNED_OUT' && !navigator.onLine) return;
+      // A token refresh that failed on the network is not a sign-out: the saved session is still there.
+      if (!session && event !== 'SIGNED_OUT' && storedSession()) return;
       if (event === 'SIGNED_OUT') clearCaches(); // also covers a sign-out from a rejected token refresh
 
       // Skip if we're already in the middle of loading a profile from signInWithPassword
-      if (isLoadingProfileRef.current && event === 'SIGNED_IN') {
-        return;
-      }
+      if (isLoadingProfileRef.current && event === 'SIGNED_IN') return;
 
-      // Token refresh happens on tab focus and on a background timer — it doesn't
-      // change the user identity, so just update the session silently without
-      // triggering a loading state or re-fetching the profile.
-      if (event === 'TOKEN_REFRESHED') {
-        if (mounted) setSession(session);
-        return;
-      }
-
+      if (!session?.user) return applySignedOut();
       setSession(session);
+      // Tab focus and token refreshes repeat the same user: nothing to load.
+      if (userIdRef.current === session.user.id) return;
       setLoading(true);
-
-      try {
-        if (session?.user) {
-          const profile = await loadUserProfile(session.user);
-          if (mounted && profile !== null) {
-            // Keep the same object reference when the user identity hasn't changed
-            // so downstream contexts don't re-fetch data unnecessarily.
-            setUser(prev => prev?.id === profile.id ? prev : profile);
-          }
-        } else {
-          if (mounted) setUser(null);
-        }
-      } catch (error) {
-        console.error('Error in auth state change handler:', error);
-      } finally {
-        if (mounted) setLoading(false);
-      }
+      void applyProfile(session.user);
     });
 
     return () => {
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [loadUserProfile]);
+  }, [applyProfile, applySignedOut]);
 
   const signInWithPassword = async (email: string, password: string) => {
     setIsProcessing(true);
@@ -196,8 +181,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       
       if (data.user) {
-        const profile = await loadUserProfile(data.user);
-        if (profile !== null) setUser(profile);
+        await applyProfile(data.user);
         setSession(data.session);
       }
       
@@ -263,7 +247,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshUser = async () => {
     if (!session?.user) return;
     const profile = await loadUserProfile(session.user);
-    if (profile !== null) setUser(profile);
+    if (profile === null) return;
+    setUser(profile);
+    setLoading(false);
   };
 
   const signOut = async () => {
@@ -273,8 +259,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { error } = await supabase.auth.signOut();
       if (error) clearStoredSession();
       clearCaches(); // don't leave a readable copy of the ledger on a shared device
-      setUser(null);
-      setSession(null);
+      applySignedOut();
     } finally {
       setIsProcessing(false);
     }

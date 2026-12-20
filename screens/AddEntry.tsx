@@ -85,7 +85,8 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     return undefined;
   });
   const [billDraft, setBillDraft] = useState<BoundText | undefined>(() =>
-    source?.accountAmount != null ? { text: String(source.accountAmount), amount: source.amount } : undefined
+    // Only when editing: a repeat is a new charge, so it converts at its own day's rate.
+    entry?.accountAmount != null ? { text: String(entry.accountAmount), amount: entry.amount } : undefined
   );
   const [toDraft, setToDraft] = useState<BoundText | undefined>(() =>
     source?.toAmount != null ? { text: String(source.toAmount), amount: source.amount } : undefined
@@ -104,6 +105,10 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   const [note, setNote] = useState(source?.note ?? '');
   const [fx, setFx] = useState<{ key: string; text: string }>();
   const [offsetPending, setOffsetPending] = useState(false);
+  // What each entry type had when you left it, so a mis-tap on another type loses nothing.
+  const [kindDrafts, setKindDrafts] = useState<Partial<Record<EntryKind, {
+    currency?: string; bill?: BoundText; paidByFriend: boolean; accountId?: string | null;
+  }>>>({});
   const [rateLookup, setRateLookup] = useState<{ key: string; rate?: EntryFx }>();
 
   const [splitOn, setSplitOn] = useState(!!source?.shares.length || !!preset.splitFriendId);
@@ -291,6 +296,25 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     setAccountId(id);
   };
 
+  const switchKind = (next: EntryKind) => {
+    if (next === kind) return;
+    setKindDrafts((d) => ({ ...d, [kind]: { currency: currencyOverride, bill: billDraft, paidByFriend, accountId } }));
+    const draft = kindDrafts[next];
+    const nextAccountId = draft?.paidByFriend ? null : paidByFriend && accountId === null ? undefined : accountId;
+    setOffsetPending(false);
+    setPaidByFriend(Boolean(draft?.paidByFriend));
+    setAccountId(nextAccountId);
+    // A billed amount belongs to the account it was typed for.
+    setBillDraft(draft && draft.accountId === nextAccountId ? draft.bill : undefined);
+    if (draft) setCurrencyOverride(draft.currency);
+    else if (next !== 'expense') setCurrencyOverride(undefined);
+    else if (!entry && tripId) {
+      const t = trips.find((x) => x.id === tripId);
+      if (t?.defaultCurrency) setCurrencyOverride(t.defaultCurrency);
+    }
+    setKind(next);
+  };
+
   const selectPaidByFriend = () => {
     setPaidByFriend(true);
     setAccountId(null);
@@ -457,22 +481,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
         )}
         <div className="grid grid-cols-4 gap-2" role="group" aria-label="Entry type">
           {KINDS.map(({ kind: k, color }) => (
-            <Chip key={k} active={kind === k} color={color} onClick={() => {
-              if (k !== kind) {
-                setOffsetPending(false);
-                setBillDraft(undefined);
-                if (k !== 'expense' && paidByFriend) {
-                  setPaidByFriend(false);
-                  if (accountId === null) setAccountId(undefined);
-                }
-                if (k !== 'expense') setCurrencyOverride(undefined);
-                else if (!entry && tripId) {
-                  const t = trips.find((x) => x.id === tripId);
-                  if (t?.defaultCurrency) setCurrencyOverride(t.defaultCurrency);
-                }
-              }
-              setKind(k);
-            }} className="justify-center !px-1 text-[11px] uppercase">
+            <Chip key={k} active={kind === k} color={color} onClick={() => switchKind(k)} className="justify-center !px-1 text-[11px] uppercase">
               {KIND_LABEL[k]}
             </Chip>
           ))}
@@ -672,7 +681,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
                 <span className="uppercase text-black dark:text-zinc-100">
                   {account.name} {kind === 'expense' ? 'deducts' : 'receives'} ({account.currency})
                 </span>
-                {fxLabel && (
+                {fxLabel && fxRate === baseFxRate && (
                   <span className="px-1.5 py-0.5 bg-white dark:bg-zinc-900 border border-black text-[10px] font-black uppercase text-black dark:text-zinc-100">
                     {fxLabel}
                   </span>

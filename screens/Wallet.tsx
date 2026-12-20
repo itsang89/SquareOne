@@ -11,6 +11,7 @@ import { useToast } from '../components/ToastContext';
 import { accountBalances, netWorth, round2, totalOwed } from '../utils/calculations';
 import { latestFx } from '../utils/entryUi';
 import { formatCurrency } from '../utils/formatters';
+import { IS_DEMO_MODE } from '../utils/demoSeed';
 import { hkd } from '../components/Charts/format';
 import type { Account } from '../types';
 
@@ -27,6 +28,7 @@ export const Wallet: React.FC = () => {
   // One id per reconcile session: a retry after a lost response upserts the same entry instead of adding the delta twice.
   const [reconId, setReconId] = useState('');
   const [actual, setActual] = useState('');
+  const [checking, setChecking] = useState(false);
 
   const balances = useMemo(() => accountBalances(accounts, entries), [accounts, entries]);
   const fx = useMemo(() => latestFx(entries, accounts), [accounts, entries]);
@@ -65,6 +67,18 @@ export const Wallet: React.FC = () => {
   // ponytail: online-only; two devices reconciling at once can overshoot (single-user app, accepted).
   const reconcile = async () => {
     if (!recon || reconReason) return;
+    // The gap is only right against the server's current entries: another device or the agent may have logged some.
+    if (!IS_DEMO_MODE) {
+      setChecking(true);
+      const fresh = await refetch();
+      setChecking(false);
+      if (!fresh) { showError('Could not adjust balance', "Couldn't check the latest balance. Try again."); return; }
+      const base = accountBalances(accounts, fresh.filter((e) => e.id !== reconId)).get(recon.id) ?? 0;
+      if (round2(target - base) !== reconDiff) {
+        showError('Balance just updated', 'New entries arrived. Check the new gap, then save again.');
+        return;
+      }
+    }
     if (reconDiff === 0) { // target equals the balance without our saved adjustment: remove it
       const d = await deleteEntry(reconId);
       if (d.success) { success('Balance adjusted', 'Previous adjustment removed'); setRecon(null); } else showError('Could not adjust balance', d.error?.message);
@@ -181,7 +195,7 @@ export const Wallet: React.FC = () => {
         <p className="text-xs font-bold uppercase text-gray-600 dark:text-zinc-400">
           {reconReason || (reconDiff === 0 ? 'Removes the adjustment you just saved.' : `Logs ${formatCurrency(Math.abs(reconDiff), recon?.currency)} of untracked ${reconDiff > 0 ? 'income' : 'spending'}.`)}
         </p>
-        <NeoButton fullWidth variant="primary" isLoading={isProcessing} disabled={!!reconReason} onClick={() => void reconcile()}>Save</NeoButton>
+        <NeoButton fullWidth variant="primary" isLoading={isProcessing || checking} disabled={!!reconReason} onClick={() => void reconcile()}>Save</NeoButton>
       </NeoModal>
     </div>
   );

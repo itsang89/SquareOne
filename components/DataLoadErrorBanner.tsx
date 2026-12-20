@@ -5,7 +5,7 @@ import { NeoButton } from './NeoButton';
 interface DataLoadErrorBannerProps {
   error: Error | null;
   loading: boolean;
-  onRetry: () => void | Promise<void>;
+  onRetry: () => unknown;
 }
 
 /** Inline Neo banner when Supabase data failed to load (not an empty ledger). */

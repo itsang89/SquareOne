@@ -163,7 +163,7 @@ export const Ledger: React.FC = () => {
               onChange={(e) => set('q', e.target.value)}
               placeholder="Search title, note, amount…"
               aria-label="Search entries"
-              className="w-full pl-9 pr-3 py-2.5 border-2 border-black font-bold text-sm bg-white dark:bg-zinc-900 dark:text-zinc-100 focus:outline-none focus:shadow-neo-sm transition-shadow duration-150"
+              className="w-full pl-9 pr-3 py-2.5 border-2 border-black font-bold text-sm bg-white dark:bg-zinc-900 dark:text-zinc-100 focus:shadow-neo-sm transition-shadow duration-150"
             />
           </div>
           <button
@@ -192,7 +192,7 @@ export const Ledger: React.FC = () => {
               exit="hidden"
               className="overflow-hidden"
             >
-              <div className="grid grid-cols-2 gap-2 pt-0.5 pb-1">
+              <div className="grid grid-cols-2 gap-2 pt-0.5 pb-1 pr-1">
                 <select aria-label="Kind" className={SELECT_CLASS} value={kind} onChange={(e) => set('kind', e.target.value)}>
                   <option value="">All kinds</option>
                   {(Object.keys(KIND_LABEL) as EntryKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
@@ -236,7 +236,7 @@ export const Ledger: React.FC = () => {
               exit="hidden"
               className="overflow-hidden"
             >
-              <div className="flex flex-wrap gap-2 py-0.5">
+              <div className="flex flex-wrap gap-2 py-1 pr-1">
                 <AnimatePresence mode="popLayout">
                   {activeChips.map(({ key, label }) => (
                     <motion.button

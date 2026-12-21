@@ -180,7 +180,7 @@ export const AmountInput: React.FC<AmountInputProps> = ({
             exit="hidden"
             className="overflow-hidden"
           >
-            <div className="grid grid-cols-4 gap-2 pt-0.5 pb-1">
+            <div className="grid grid-cols-4 gap-2 pt-0.5 pb-1 pr-1">
               {keys.map(({ k, label, op, aria }) => (
                 <button
                   key={k}

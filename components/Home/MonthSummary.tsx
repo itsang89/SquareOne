@@ -80,7 +80,7 @@ export const MonthSummary: React.FC = () => {
           <ChevronDown
             size={18}
             aria-hidden="true"
-            className={`transition-transform duration-200 ease-out ${collapsed ? '-rotate-90' : ''}`}
+            className={`motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out ${collapsed ? '-rotate-90' : ''}`}
           />
         </span>
       </button>
@@ -143,7 +143,7 @@ export const MonthSummary: React.FC = () => {
                       <ArrowUpRight
                         size={14}
                         strokeWidth={2.5}
-                        className="transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                        className="motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5"
                         aria-hidden="true"
                       />
                     </span>

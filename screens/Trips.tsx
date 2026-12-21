@@ -185,7 +185,7 @@ export const Trips: React.FC = () => {
           aria-label="New trip"
           className="group w-11 h-11 bg-neo-yellow border-2 border-black shadow-neo-sm neo-press-sm grid place-items-center text-black"
         >
-          <Plus size={22} strokeWidth={2.5} className="transition-transform duration-200 group-hover:rotate-90" />
+          <Plus size={22} strokeWidth={2.5} className="motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover:rotate-90" />
         </button>
       </header>
 
@@ -282,8 +282,8 @@ export const Trips: React.FC = () => {
                         <motion.div
                           key={selectedTrip.id}
                           className={`h-full origin-left ${stats.budgetPct > 100 ? 'bg-neo-red' : 'bg-neo-green'}`}
-                          initial={prefersReducedMotion ? { scaleX: Math.min(1, stats.budgetPct / 100) } : { scaleX: 0 }}
-                          animate={{ scaleX: Math.max(0.01, Math.min(1, stats.budgetPct / 100)) }}
+                          initial={prefersReducedMotion ? { scaleX: Math.min(1, Math.max(0, stats.budgetPct / 100)) } : { scaleX: 0 }}
+                          animate={{ scaleX: Math.min(1, Math.max(0, stats.budgetPct / 100)) }}
                           transition={{ duration: 0.48, ease: EASE_OUT_EXPO }}
                         />
                       </div>

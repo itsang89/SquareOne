@@ -69,7 +69,7 @@ export const CategoryGrid: React.FC<Props> = ({ categories, selectedId, onSelect
           aria-label="New category"
           className="border-2 border-dashed border-black flex flex-col items-center justify-center gap-1 min-h-[68px] dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
         >
-          <Plus size={20} className={`transition-transform duration-150 ${adding ? 'rotate-45' : ''}`} />
+          <Plus size={20} className={`motion-safe:transition-transform motion-safe:duration-150 ${adding ? 'motion-safe:rotate-45' : ''}`} />
           <span className="text-[10px] font-bold uppercase">New</span>
         </button>
       </div>
@@ -83,14 +83,14 @@ export const CategoryGrid: React.FC<Props> = ({ categories, selectedId, onSelect
             exit="hidden"
             className="overflow-hidden"
           >
-            <div className="flex gap-2 mt-2 pb-0.5">
+            <div className="flex gap-2 mt-2 pb-1 pr-1">
               <input
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void create()}
                 placeholder="Category name"
-                className="flex-1 border-2 border-black p-2 font-bold bg-white dark:bg-zinc-900 dark:text-zinc-100 focus:outline-none focus:shadow-neo-sm"
+                className="flex-1 border-2 border-black p-2 font-bold bg-white dark:bg-zinc-900 dark:text-zinc-100 focus:shadow-neo-sm"
               />
               <button type="button" onClick={() => void create()} className="px-4 border-2 border-black bg-neo-green font-black uppercase text-sm shadow-neo-sm neo-press-sm text-black">
                 Add

@@ -37,18 +37,16 @@ export const springs = {
   },
 } satisfies Record<string, Transition>;
 
-// Route / screen transition — crisp 180ms arrival, fast 110ms exit
+// Route / screen transition — pure opacity so position:fixed footers/modals never jump
 export const pageTransition: Variants = {
-  initial: { opacity: 0, y: 8 },
+  initial: { opacity: 0 },
   animate: {
     opacity: 1,
-    y: 0,
-    transition: { duration: 0.2, ease: EASE_OUT_EXPO },
+    transition: { duration: 0.16, ease: EASE_OUT_EXPO },
   },
   exit: {
     opacity: 0,
-    y: -4,
-    transition: { duration: 0.11, ease: 'easeIn' },
+    transition: { duration: 0.08, ease: 'easeIn' },
   },
 };
 

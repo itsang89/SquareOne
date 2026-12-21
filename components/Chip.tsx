@@ -29,4 +29,4 @@ export const FieldLabel: React.FC<{ children: React.ReactNode }> = ({ children }
 );
 
 export const SELECT_CLASS =
-  'w-full border-2 border-black p-3 font-bold bg-white dark:bg-zinc-900 dark:text-zinc-100 focus:outline-none focus:shadow-neo-sm transition-shadow duration-150';
+  'w-full border-2 border-black p-3 font-bold bg-white dark:bg-zinc-900 dark:text-zinc-100 focus:shadow-neo-sm transition-shadow duration-150';

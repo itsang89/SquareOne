@@ -20,7 +20,7 @@ export const EntryRow: React.FC<{ entry: Entry; lookups: Lookups; forFriend?: st
         <CategoryTile
           category={v.cat}
           kind={v.kind}
-          className="transition-transform duration-150 ease-out group-hover:-translate-y-0.5 group-hover:shadow-neo-sm group-active:translate-y-0"
+          className="motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:shadow-neo-sm motion-safe:group-active:translate-y-0"
         />
         <span className="flex-1 min-w-0">
           <span className="block font-bold text-[15px] leading-tight line-clamp-2 break-words dark:text-zinc-100">{v.title}</span>
@@ -34,7 +34,7 @@ export const EntryRow: React.FC<{ entry: Entry; lookups: Lookups; forFriend?: st
             {v.sub || '—'}
           </span>
         </span>
-        <span className="text-right shrink-0 transition-transform duration-150 ease-out group-hover:-translate-x-0.5">
+        <span className="text-right shrink-0 motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out motion-safe:group-hover:-translate-x-0.5">
           <span className={`block font-bold text-[15px] tabular-nums ${tone}`}>
             {v.sign}{formatCurrency(v.amount, v.currency)}
           </span>

@@ -31,8 +31,8 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon: Icon, label, isActive }) =>
           />
         )}
         <span
-          className={`relative z-10 flex items-center justify-center transition-transform duration-150 group-active:scale-90 ${
-            isActive ? '' : 'group-hover:-translate-y-0.5'
+          className={`relative z-10 flex items-center justify-center motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-active:scale-90 ${
+            isActive ? '' : 'motion-safe:group-hover:-translate-y-0.5'
           }`}
         >
           <Icon
@@ -91,7 +91,7 @@ export const BottomNav: React.FC = () => {
               >
                 <Plus
                   size={30}
-                  className="text-black transition-transform duration-200 ease-out group-hover:rotate-90 group-active:scale-90"
+                  className="text-black motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out motion-safe:group-hover:rotate-90 motion-safe:group-active:scale-90"
                   strokeWidth={3}
                 />
               </Link>

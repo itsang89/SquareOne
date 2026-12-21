@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, CalendarDays, CopyPlus } from 'lucide-react';
@@ -62,7 +62,9 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   const { user } = useAuth();
   const { entries, accounts, categories, friends, trips, activeTripId, addEntry, updateEntry, deleteEntry, restoreEntry, addCategory, addFriend, isProcessing } = useAppContext();
   const { success, show, error: showError } = useToast();
-  const { getVariants, getTransition } = useAnimations();
+  const { getVariants, getTransition, prefersReducedMotion } = useAnimations();
+  const submittingRef = useRef(false);
+  const datePickerWrapRef = useRef<HTMLDivElement>(null);
 
   const source = entry ?? entries.find((e) => e.id === preset.templateId);
   const initialKind: EntryKind = source?.kind ?? preset.kind ?? 'expense';
@@ -372,7 +374,8 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   const repeat = (source: Entry, replace = false) => void nav('/add', { replace, state: { templateId: source.id } });
 
   const save = async () => {
-    if (problem) return;
+    if (problem || isProcessing || submittingRef.current) return;
+    submittingRef.current = true;
     const money = kind === 'expense' || kind === 'income';
     const built = {
       kind, amount: total, title: title.trim() || defaultTitle, note: note.trim() || undefined,
@@ -398,12 +401,14 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
         `${summary}${queued ? ' · syncs when back online' : ''}`);
       leave();
     } else {
+      submittingRef.current = false;
       showError('Could not save', r.error?.message);
     }
   };
 
   const remove = async () => {
-    if (!entry || !user) return;
+    if (!entry || !user || submittingRef.current) return;
+    submittingRef.current = true;
     const ownerId = user.id;
     const r = await deleteEntry(entry.id);
     if (r.success) {
@@ -418,6 +423,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
       });
       leave();
     } else {
+      submittingRef.current = false;
       showError('Could not delete', r.error?.message);
     }
   };
@@ -817,7 +823,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
                   exit="hidden"
                   className="overflow-hidden"
                 >
-                  <div className="mt-3">
+                  <div className="mt-3 pb-1 pr-1">
                     <SplitEditor
                       friends={friends} ids={shareIds} onToggle={toggleShare} mode={mode} onMode={switchMode}
                       custom={custom} onCustom={(fid, v) => setCustom((c) => ({ ...c, [fid]: v }))}
@@ -844,13 +850,24 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
             {calendarOpen && (
               <motion.div
                 key="date-picker"
+                ref={datePickerWrapRef}
                 variants={getVariants(collapsiblePanel)}
                 initial="hidden"
                 animate="visible"
                 exit="hidden"
-                className="overflow-hidden"
+                onAnimationComplete={(def) => {
+                  if (def === 'visible') {
+                    datePickerWrapRef.current?.scrollIntoView?.({
+                      block: 'center',
+                      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+                    });
+                  }
+                }}
+                className="overflow-hidden scroll-mb-36"
               >
-                <DatePicker value={day} today={today} onPick={pickDay} />
+                <div className="pb-1 pr-1">
+                  <DatePicker value={day} today={today} onPick={pickDay} />
+                </div>
               </motion.div>
             )}
           </AnimatePresence>

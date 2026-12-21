@@ -58,7 +58,8 @@ export const Home: React.FC = () => {
   const weekLabel = week === 0 ? 'This week' : week === -1 ? 'Last week' : `${-week} weeks ago`;
   const weekDates = `${short(range.from)} – ${short(new Date(range.to.getTime() - 864e5))}`;
 
-  const tripBudgetPct = pinTrip?.budgetHkd && pinStats ? Math.min(100, Math.round((pinStats.totalHkd / pinTrip.budgetHkd) * 100)) : null;
+  const tripBudgetPct = pinStats?.budgetPct ?? null;
+  const tripBarScale = tripBudgetPct !== null ? Math.min(1, Math.max(0, tripBudgetPct / 100)) : 0;
 
   return (
     <div className="min-h-screen pb-28 bg-neo-bg dark:bg-zinc-950 transition-colors duration-300">
@@ -91,7 +92,7 @@ export const Home: React.FC = () => {
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 bg-white border-2 border-black grid place-items-center text-lg shrink-0 transition-transform duration-150 group-hover:-rotate-3">
+                <div className="w-10 h-10 bg-white border-2 border-black grid place-items-center text-lg shrink-0 motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:-rotate-3">
                   {pinTrip.icon || '✈️'}
                 </div>
                 <div className="min-w-0">
@@ -114,7 +115,7 @@ export const Home: React.FC = () => {
               <ChevronRight
                 size={20}
                 strokeWidth={2.5}
-                className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+                className="shrink-0 motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:translate-x-0.5"
               />
             </div>
             {tripBudgetPct !== null && (
@@ -122,8 +123,8 @@ export const Home: React.FC = () => {
                 <div className="flex-1 h-2 bg-white/80 border border-black overflow-hidden">
                   <motion.div
                     className={`h-full origin-left ${tripBudgetPct >= 90 ? 'bg-neo-red' : 'bg-neo-yellow'}`}
-                    initial={prefersReducedMotion ? { scaleX: tripBudgetPct / 100 } : { scaleX: 0 }}
-                    animate={{ scaleX: Math.max(0.02, tripBudgetPct / 100) }}
+                    initial={prefersReducedMotion ? { scaleX: tripBarScale } : { scaleX: 0 }}
+                    animate={{ scaleX: tripBarScale }}
                     transition={{ duration: 0.5, ease: EASE_OUT_EXPO }}
                   />
                 </div>
@@ -156,7 +157,7 @@ export const Home: React.FC = () => {
             <ChevronRight
               size={22}
               strokeWidth={2.75}
-              className="shrink-0 transition-transform duration-150 group-hover:translate-x-1"
+              className="shrink-0 motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:translate-x-1"
               aria-hidden="true"
             />
           </Link>

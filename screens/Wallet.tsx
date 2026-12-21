@@ -175,7 +175,7 @@ export const Wallet: React.FC = () => {
           aria-label="Add account"
           className="group w-12 h-12 bg-neo-yellow border-2 border-black shadow-neo-sm neo-press-sm grid place-items-center text-black"
         >
-          <Plus className="transition-transform duration-200 group-hover:rotate-90" strokeWidth={2.75} />
+          <Plus className="motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover:rotate-90" strokeWidth={2.75} />
         </button>
       </header>
       <DataLoadErrorBanner error={error} loading={loading} onRetry={refetch} />
@@ -193,7 +193,7 @@ export const Wallet: React.FC = () => {
             <span className="text-xs font-black uppercase">Friends owe you (included)</span>
             <span className="flex items-center gap-1 font-black tabular-nums">
               {formatCurrency(owed)}
-              <ChevronRight size={16} strokeWidth={2.75} className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
+              <ChevronRight size={16} strokeWidth={2.75} className="motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:translate-x-0.5" aria-hidden="true" />
             </span>
           </Link>
         </section>
@@ -223,7 +223,7 @@ export const Wallet: React.FC = () => {
                   initial="hidden"
                   animate="visible"
                   exit="hidden"
-                  className="space-y-3 overflow-hidden"
+                  className="space-y-3 overflow-hidden pb-1 pr-1"
                 >
                   {archived.map(row)}
                 </motion.ul>

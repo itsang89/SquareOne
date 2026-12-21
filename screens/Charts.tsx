@@ -198,11 +198,11 @@ export const Charts: React.FC = () => {
       ) : (
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={`${tab}-${title}-${scope}`}
+            key={tab}
             initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-            transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+            transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.18, ease: EASE_OUT_EXPO }}
           >
             {tab === 'expense' || tab === 'income' ? (
               <CategoryBreakdown kind={tab} rows={data[tab]} entries={tab === 'expense' ? scopedEntries : entries} categories={categories} range={range} />

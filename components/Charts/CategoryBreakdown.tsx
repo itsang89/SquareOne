@@ -95,7 +95,7 @@ export const CategoryBreakdown: React.FC<Props> = ({ kind, rows, entries, catego
                 <CategoryTile
                   category={catOf(r)}
                   size="sm"
-                  className="transition-transform duration-150 group-hover:-translate-y-0.5"
+                  className="motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:-translate-y-0.5"
                 />
                 <span className="flex-1 min-w-0">
                   <span className="flex items-baseline justify-between gap-2">
@@ -119,7 +119,7 @@ export const CategoryBreakdown: React.FC<Props> = ({ kind, rows, entries, catego
                 </span>
                 <ChevronDown
                   size={16}
-                  className={`shrink-0 transition-transform duration-200 ease-out ${isOpen ? 'rotate-180' : ''}`}
+                  className={`shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out ${isOpen ? 'rotate-180' : ''}`}
                 />
               </button>
               <AnimatePresence initial={false}>

@@ -20,7 +20,7 @@ export const DatePicker: React.FC<{ value: string; today: string; onPick: (day: 
   };
 
   return (
-    <div ref={ref} className="mt-3 border-2 border-black bg-white dark:bg-zinc-900 p-3 shadow-neo-sm">
+    <div ref={ref} className="mt-3 scroll-mb-36 border-2 border-black bg-white dark:bg-zinc-900 p-3 shadow-neo-sm">
       <div className="flex items-center justify-between mb-2">
         <button type="button" onClick={() => shift(-1)} aria-label="Previous month" className="p-1 border-2 border-black dark:text-zinc-100"><ChevronLeft size={18} /></button>
         <span className="font-black uppercase text-sm dark:text-zinc-100">

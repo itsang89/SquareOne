@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { Transition, Variants } from 'framer-motion';
+import { TargetAndTransition, Transition, Variant, Variants } from 'framer-motion';
 
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
@@ -23,30 +23,37 @@ export function useReducedMotion(): boolean {
   return useSyncExternalStore(subscribeToReducedMotion, readReducedMotion, () => false);
 }
 
+const INSTANT_TRANSITION: Transition = { duration: 0 };
+
+function neutralizeTarget(target: TargetAndTransition): TargetAndTransition {
+  const next: Record<string, unknown> = { ...target, transition: INSTANT_TRANSITION };
+  if ('x' in next) next.x = 0;
+  if ('y' in next) next.y = 0;
+  if ('rotate' in next) next.rotate = 0;
+  if ('scale' in next) next.scale = 1;
+  return next as TargetAndTransition;
+}
+
 /**
  * Hook that returns animation variants or instant transitions based on reduced motion preference
  */
 export function useAnimations() {
   const prefersReducedMotion = useReducedMotion();
 
-  // Instant transition for reduced motion
-  const instantTransition: Transition = {
-    duration: 0,
-  };
-
-  // Helper to modify variants for reduced motion
+  // Helper to modify variants (both object and function variants) for reduced motion
   const getVariants = (variants: Variants): Variants => {
     if (!prefersReducedMotion) return variants;
 
-    // Convert all animations to instant transitions
     const reducedVariants: Variants = {};
     Object.keys(variants).forEach((key) => {
-      const value = variants[key];
-      if (typeof value === 'object') {
-        reducedVariants[key] = {
-          ...value,
-          transition: instantTransition,
+      const value: Variant = variants[key];
+      if (typeof value === 'function') {
+        reducedVariants[key] = (...args) => {
+          const resolved = value(...args);
+          return resolved && typeof resolved === 'object' ? neutralizeTarget(resolved) : resolved;
         };
+      } else if (value && typeof value === 'object') {
+        reducedVariants[key] = neutralizeTarget(value);
       } else {
         reducedVariants[key] = value;
       }
@@ -56,13 +63,13 @@ export function useAnimations() {
 
   // Helper to get transition with reduced motion support
   const getTransition = (transition?: Transition): Transition => {
-    return prefersReducedMotion ? instantTransition : (transition || {});
+    return prefersReducedMotion ? INSTANT_TRANSITION : (transition || {});
   };
 
   return {
     prefersReducedMotion,
     getVariants,
     getTransition,
-    instantTransition,
+    instantTransition: INSTANT_TRANSITION,
   };
 }

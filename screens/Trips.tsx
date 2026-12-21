@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { Pencil, Plus, Zap } from 'lucide-react';
+import { AnimatedNumber } from '../components/AnimatedNumber';
+import { EASE_OUT_EXPO } from '../utils/animations';
+import { useAnimations } from '../hooks/useAnimations';
 import { BackButton } from '../components/BackButton';
 import { NeoCard } from '../components/NeoCard';
 import { NeoButton } from '../components/NeoButton';
@@ -35,6 +39,7 @@ export const Trips: React.FC = () => {
     loading, error, refetch, addTrip, updateTrip, deleteTrip, isProcessing,
   } = useAppContext();
   const { success, error: showError } = useToast();
+  const { prefersReducedMotion } = useAnimations();
   const [params, setParams] = useSearchParams();
   const [showArchived, setShowArchived] = useState(false);
 
@@ -171,16 +176,16 @@ export const Trips: React.FC = () => {
 
   return (
     <div className="min-h-screen pb-28 bg-neo-bg dark:bg-zinc-950 text-black dark:text-zinc-100">
-      <header className="sticky top-0 z-20 bg-neo-bg/95 dark:bg-zinc-950/95 backdrop-blur-sm border-b-2 border-black px-5 py-3 flex items-center justify-between">
+      <header className="sticky top-0 z-20 bg-neo-bg/95 dark:bg-zinc-950/95 backdrop-blur-md border-b-2 border-black px-5 py-3 flex items-center justify-between">
         <BackButton to="/dashboard" />
         <h1 className="text-lg font-black uppercase tracking-widest">Trips</h1>
         <button
           type="button"
           onClick={() => openModal('new')}
           aria-label="New trip"
-          className="w-11 h-11 bg-neo-yellow border-2 border-black shadow-neo-sm grid place-items-center text-black active:shadow-none"
+          className="group w-11 h-11 bg-neo-yellow border-2 border-black shadow-neo-sm neo-press-sm grid place-items-center text-black"
         >
-          <Plus size={22} strokeWidth={2.5} />
+          <Plus size={22} strokeWidth={2.5} className="motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover:rotate-90" />
         </button>
       </header>
 
@@ -250,14 +255,16 @@ export const Trips: React.FC = () => {
                       type="button"
                       onClick={() => openModal(selectedTrip)}
                       aria-label={`Edit ${selectedTrip.name}`}
-                      className="w-11 h-11 bg-white border-2 border-black grid place-items-center shrink-0"
+                      className="w-11 h-11 bg-white border-2 border-black shadow-neo-sm neo-press-sm grid place-items-center shrink-0"
                     >
                       <Pencil size={15} />
                     </button>
                   </div>
 
                   <div>
-                    <p className="text-4xl font-black tracking-tighter tabular-nums leading-none">{hkd(stats.totalHkd)}</p>
+                    <p className="text-4xl font-black tracking-tighter tabular-nums leading-none">
+                      <AnimatedNumber value={stats.totalHkd} decimals={0} prefix="HK$" duration={380} />
+                    </p>
                     {nativeSummary && (
                       <p className="text-xs font-bold text-black/80 mt-1 tabular-nums">{nativeSummary}</p>
                     )}
@@ -272,9 +279,12 @@ export const Trips: React.FC = () => {
                         </span>
                       </div>
                       <div className="h-3.5 bg-white border-2 border-black overflow-hidden">
-                        <div
-                          className={`h-full border-r-2 border-black ${stats.budgetPct > 100 ? 'bg-neo-red' : 'bg-neo-green'}`}
-                          style={{ width: `${Math.min(100, stats.budgetPct)}%` }}
+                        <motion.div
+                          key={selectedTrip.id}
+                          className={`h-full origin-left ${stats.budgetPct > 100 ? 'bg-neo-red' : 'bg-neo-green'}`}
+                          initial={prefersReducedMotion ? { scaleX: Math.min(1, Math.max(0, stats.budgetPct / 100)) } : { scaleX: 0 }}
+                          animate={{ scaleX: Math.min(1, Math.max(0, stats.budgetPct / 100)) }}
+                          transition={{ duration: 0.48, ease: EASE_OUT_EXPO }}
                         />
                       </div>
                     </div>

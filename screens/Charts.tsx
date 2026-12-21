@@ -1,5 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { NeoCard } from '../components/NeoCard';
 import { DataLoadErrorBanner } from '../components/DataLoadErrorBanner';
@@ -13,6 +14,8 @@ import {
 import { filterByScope } from '../utils/trips';
 import { latestFx } from '../utils/entryUi';
 import { formatPeriod, parsePeriod } from '../utils/chartParams';
+import { directionalSlide, EASE_OUT_EXPO, springs } from '../utils/animations';
+import { useAnimations } from '../hooks/useAnimations';
 import type { SpendScope } from '../types';
 
 type Tab = 'expense' | 'income' | 'trend' | 'networth';
@@ -23,6 +26,8 @@ const endOf = (d: Date) => new Date(d.getTime() - 1); // last ms before d
 export const Charts: React.FC = () => {
   const { entries, categories, accounts, trips, loading, error, refetch } = useAppContext();
   const [params, setParams] = useSearchParams();
+  const [periodDir, setPeriodDir] = useState(1);
+  const { getVariants, getTransition, prefersReducedMotion } = useAnimations();
   const today = new Date();
   const tab: Tab = TABS.find(([k]) => k === params.get('tab'))?.[0] ?? 'expense';
   const { year, month } = parsePeriod(params.get('p'), today); // month null = whole year
@@ -44,6 +49,7 @@ export const Charts: React.FC = () => {
   const range = useMemo(() => (month === null ? yearRange(year) : monthRange(year, month)), [year, month]);
   const isCurrent = year === today.getFullYear() && (month === null || month === today.getMonth());
   const step = (dir: -1 | 1) => {
+    setPeriodDir(dir);
     if (month === null) return setPeriod(year + dir, null);
     const d = new Date(year, month + dir, 1);
     setPeriod(d.getFullYear(), d.getMonth());
@@ -69,81 +75,144 @@ export const Charts: React.FC = () => {
   }, [entries, scopedEntries, accounts, year, month, range]);
 
   const title = month === null ? String(year) : `${MONTHS[month]} ${year}`;
-  const arrow = 'w-11 h-11 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm flex items-center justify-center active:shadow-neo-pressed disabled:opacity-30 text-black dark:text-zinc-100';
+  const arrow = 'w-11 h-11 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm neo-press-sm flex items-center justify-center disabled:opacity-30 disabled:shadow-none text-black dark:text-zinc-100';
 
   return (
     <div className="min-h-screen pb-28 bg-neo-bg dark:bg-zinc-950 text-black dark:text-zinc-100">
-      <header className="sticky top-0 z-20 bg-neo-bg/95 dark:bg-zinc-950/95 backdrop-blur-sm border-b-2 border-black px-5 py-4">
-        <h1 className="text-3xl font-black uppercase leading-none">Charts</h1>
+      <header className="sticky top-0 z-20 bg-neo-bg/95 dark:bg-zinc-950/95 backdrop-blur-md border-b-2 border-black px-5 py-4">
+        <h1 className="text-3xl font-black uppercase leading-none tracking-tight">Charts</h1>
       </header>
       <DataLoadErrorBanner error={error} loading={loading} onRetry={refetch} />
       <div className="max-w-md mx-auto p-5 space-y-4">
 
       <div className="flex items-center gap-2">
         <button className={arrow} onClick={() => step(-1)} aria-label="Previous period"><ChevronLeft /></button>
-        <div className="flex-1 text-center font-black text-lg">{title}</div>
+        <div className="flex-1 text-center overflow-hidden" aria-live="polite">
+          <AnimatePresence mode="wait" initial={false} custom={periodDir}>
+            <motion.div
+              key={title}
+              custom={periodDir}
+              variants={getVariants(directionalSlide)}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="font-black text-lg"
+            >
+              {title}
+            </motion.div>
+          </AnimatePresence>
+        </div>
         <button className={arrow} onClick={() => step(1)} disabled={isCurrent} aria-label="Next period"><ChevronRight /></button>
       </div>
 
-      <div className="grid grid-cols-2 border-2 border-black shadow-neo-sm bg-white dark:bg-zinc-900" role="tablist" aria-label="Period type">
-        {([true, false] as const).map((m) => (
-          <button
-            key={String(m)}
-            role="tab"
-            aria-selected={(month !== null) === m}
-            onClick={() => switchTo(m)}
-            className={`py-2 font-bold ${(month !== null) === m ? 'bg-neo-yellow text-black' : ''}`}
-          >
-            {m ? 'Month' : 'Year'}
-          </button>
-        ))}
+      <div className="grid grid-cols-2 border-2 border-black shadow-neo-sm bg-white dark:bg-zinc-900 relative" role="tablist" aria-label="Period type">
+        {([true, false] as const).map((m, idx) => {
+          const selected = (month !== null) === m;
+          return (
+            <button
+              key={String(m)}
+              role="tab"
+              aria-selected={selected}
+              onClick={() => switchTo(m)}
+              className={`relative py-2.5 font-bold select-none transition-colors duration-150 ${idx === 0 ? 'border-r-2 border-black' : ''} ${
+                selected ? 'text-black' : 'hover:bg-black/5 dark:hover:bg-white/5'
+              }`}
+            >
+              {selected && (
+                <motion.span
+                  layoutId="charts-period-plate"
+                  className="absolute inset-0 bg-neo-yellow"
+                  transition={getTransition(springs.plate)}
+                  aria-hidden="true"
+                />
+              )}
+              <span className="relative z-10">{m ? 'Month' : 'Year'}</span>
+            </button>
+          );
+        })}
       </div>
 
-      <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4" role="tablist" aria-label="Chart type">
-        {TABS.map(([k, label]) => (
-          <button
-            key={k}
-            role="tab"
-            aria-selected={tab === k}
-            onClick={() => setTab(k)}
-            className={`shrink-0 px-3 py-2 border-2 border-black font-bold text-sm ${tab === k ? 'bg-neo-yellow text-black shadow-neo-sm' : 'bg-white dark:bg-zinc-900'}`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="grid grid-cols-4 gap-1.5" role="tablist" aria-label="Chart type">
+        {TABS.map(([k, label]) => {
+          const active = tab === k;
+          return (
+            <button
+              key={k}
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(k)}
+              className={`relative py-2.5 px-1 border-2 border-black font-bold text-xs uppercase tracking-tight select-none neo-press-sm ${
+                active ? 'text-black shadow-neo-sm' : 'bg-white dark:bg-zinc-900'
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="charts-tab-plate"
+                  className="absolute inset-0 bg-neo-yellow"
+                  transition={getTransition(springs.plate)}
+                  aria-hidden="true"
+                />
+              )}
+              <span className="relative z-10">{label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {hasTrips && (tab === 'expense' || tab === 'trend') && (
-        <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4" aria-label="Trip scope">
+        <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 py-0.5" aria-label="Trip scope">
           {([
             ['all', 'All'],
             ['normal', 'Normal HK'],
             ...liveTrips.map((t) => [t.id, `${t.icon ? `${t.icon} ` : ''}${t.name}`] as [SpendScope, string]),
             ['trips', 'All trips'],
-          ] as [SpendScope, string][]).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              aria-pressed={scope === k}
-              onClick={() => setScope(k)}
-              className={`shrink-0 min-h-[44px] px-2.5 border-2 border-black font-bold text-xs ${
-                scope === k ? 'bg-neo-blue text-black shadow-neo-sm' : 'bg-white dark:bg-zinc-900'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+          ] as [SpendScope, string][]).map(([k, label]) => {
+            const active = scope === k;
+            return (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setScope(k)}
+                className={`relative shrink-0 min-h-[40px] px-3 border-2 border-black font-bold text-xs select-none neo-press-sm ${
+                  active ? 'text-black shadow-neo-sm' : 'bg-white dark:bg-zinc-900'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="charts-scope-plate"
+                    className="absolute inset-0 bg-neo-blue"
+                    transition={getTransition(springs.plate)}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{label}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
       {loading && entries.length === 0 ? (
-        <NeoCard className="h-56 animate-pulse" />
-      ) : tab === 'expense' || tab === 'income' ? (
-        <CategoryBreakdown kind={tab} rows={data[tab]} entries={tab === 'expense' ? scopedEntries : entries} categories={categories} range={range} />
-      ) : tab === 'trend' ? (
-        <TrendChart series={data.series} daily={month !== null} days={data.elapsed} />
+        <NeoCard className="h-56 neo-skeleton" />
       ) : (
-        <NetWorthChart points={data.points} hasData={accounts.length > 0 || entries.length > 0} table={month === null} />
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={tab}
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.18, ease: EASE_OUT_EXPO }}
+          >
+            {tab === 'expense' || tab === 'income' ? (
+              <CategoryBreakdown kind={tab} rows={data[tab]} entries={tab === 'expense' ? scopedEntries : entries} categories={categories} range={range} />
+            ) : tab === 'trend' ? (
+              <TrendChart series={data.series} daily={month !== null} days={data.elapsed} />
+            ) : (
+              <NetWorthChart points={data.points} hasData={accounts.length > 0 || entries.length > 0} table={month === null} />
+            )}
+          </motion.div>
+        </AnimatePresence>
       )}
       </div>
     </div>

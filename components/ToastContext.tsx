@@ -9,6 +9,8 @@ export interface Toast {
   type: ToastType;
   action?: { label: string; onClick: () => void }; // toasts with an action keep their full life across navigation
   duration?: number; // ms, default 5000
+  /** Timestamp (ms) when this toast is scheduled to auto-dismiss. Updated by shorten(). */
+  expiresAt?: number;
 }
 
 interface ToastContextType {
@@ -37,13 +39,16 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const schedule = useCallback((id: string, ms: number, fixed?: boolean) => {
     clearTimeout(timers.current.get(id)?.timer);
-    timers.current.set(id, { timer: setTimeout(() => remove(id), ms), expiresAt: Date.now() + ms, fixed });
+    const expiresAt = Date.now() + ms;
+    timers.current.set(id, { timer: setTimeout(() => remove(id), ms), expiresAt, fixed });
+    return expiresAt;
   }, [remove]);
 
   const show = useCallback((toast: Omit<Toast, 'id'>) => {
     const id = Math.random().toString(36).substring(2, 9);
-    setToasts((prev) => [...prev, { ...toast, id }]);
-    schedule(id, toast.duration ?? 5000, !!toast.action);
+    const ms = toast.duration ?? 5000;
+    const expiresAt = schedule(id, ms, !!toast.action);
+    setToasts((prev) => [...prev, { ...toast, id, duration: ms, expiresAt }]);
   }, [schedule]);
 
   const clearActions = useCallback(() => {
@@ -53,8 +58,16 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [remove]);
 
   const shorten = useCallback((ms: number) => {
+    const updated = new Map<string, number>();
     for (const [id, { expiresAt, fixed }] of timers.current) {
-      if (!fixed && expiresAt - Date.now() > ms) schedule(id, ms);
+      if (!fixed && expiresAt - Date.now() > ms) {
+        updated.set(id, schedule(id, ms));
+      }
+    }
+    if (updated.size > 0) {
+      setToasts((prev) =>
+        prev.map((t) => (updated.has(t.id) ? { ...t, duration: ms, expiresAt: updated.get(t.id) } : t))
+      );
     }
   }, [schedule]);
 

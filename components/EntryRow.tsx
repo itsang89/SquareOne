@@ -14,10 +14,14 @@ export const EntryRow: React.FC<{ entry: Entry; lookups: Lookups; forFriend?: st
   return (
     <Link
       to={`/entry/${entry.id}`}
-      className="block p-3 bg-white dark:bg-zinc-900 border-2 border-transparent hover:border-black active:bg-gray-50 dark:active:bg-zinc-800 transition-colors"
+      className="group block p-3.5 bg-white dark:bg-zinc-900 hover:bg-neo-yellow/15 dark:hover:bg-zinc-800/80 active:bg-neo-yellow/25 dark:active:bg-zinc-800 transition-colors duration-150"
     >
       <span className="flex items-center gap-3">
-        <CategoryTile category={v.cat} kind={v.kind} />
+        <CategoryTile
+          category={v.cat}
+          kind={v.kind}
+          className="motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:shadow-neo-sm motion-safe:group-active:translate-y-0"
+        />
         <span className="flex-1 min-w-0">
           <span className="block font-bold text-[15px] leading-tight line-clamp-2 break-words dark:text-zinc-100">{v.title}</span>
           <span className="block text-xs font-medium text-gray-600 dark:text-zinc-400 line-clamp-2 mt-0.5">
@@ -30,7 +34,7 @@ export const EntryRow: React.FC<{ entry: Entry; lookups: Lookups; forFriend?: st
             {v.sub || '—'}
           </span>
         </span>
-        <span className="text-right shrink-0">
+        <span className="text-right shrink-0 motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out motion-safe:group-hover:-translate-x-0.5">
           <span className={`block font-bold text-[15px] tabular-nums ${tone}`}>
             {v.sign}{formatCurrency(v.amount, v.currency)}
           </span>

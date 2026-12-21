@@ -33,7 +33,8 @@ interface AppContextType {
   pendingCount: number;
   /** Queued entries the server refused on the last sync (need an edit or delete). */
   rejectedCount: number;
-  refetch: () => Promise<void>;
+  /** Reload everything. Resolves to the server's entries, or null if they couldn't be loaded. */
+  refetch: () => Promise<Entry[] | null>;
   // Entries
   /** onlineOnly: never queue offline (e.g. a reconcile delta computed from a balance that may go stale). */
   addEntry: (input: EntryInput, opts?: { onlineOnly?: boolean }) => Promise<IdResult & { queued?: boolean }>;
@@ -193,22 +194,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clearActions();
   }, [userId, clearActions]);
   const flushingRef = useRef(false);
+  /** The queued entry being sent right now, so a delete can wait for it. */
+  const sendingRef = useRef<{ id: string; done: Promise<unknown> } | null>(null);
   const [rejectedCount, setRejectedCount] = useState(0);
   /** Tracks which user ID has already had its first data load, so background refreshes don't show skeletons. */
   const loadedUserIdRef = useRef<string | null>(null);
   /** Shared debounce timer for all Realtime subscription callbacks. */
   const realtimeRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (): Promise<Entry[] | null> => {
     if (IS_DEMO_MODE) {
       setLoading(false);
-      return;
+      return null;
     }
     if (!user) {
       setFriendRows([]); setAccounts([]); setCategories([]); setTrips([]); setEntries([]); setSubscriptions([]); setOutbox([]);
       setLoading(false);
       loadedUserIdRef.current = null;
-      return;
+      return null;
     }
 
     // Only show the loading skeleton on the first fetch for this user identity.
@@ -223,7 +226,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setOutbox(loadOutbox(user.id));
       setLoading(!cached);
     }
-    if (!navigator.onLine) { setLoading(false); return; }
+    if (!navigator.onLine) { setLoading(false); return null; }
     try {
       const uid = user.id;
       const [friendsRes, accountsRes, categoriesRes, tripsRes, entriesRes, subsRes] = await Promise.all([
@@ -241,7 +244,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           .order('next_date').order('id').range(a, b)),
       ]);
 
-      if (loadedUserIdRef.current !== uid) return; // user changed mid-fetch: drop stale results
+      if (loadedUserIdRef.current !== uid) return null; // user changed mid-fetch: drop stale results
       // Tolerate missing `trips` table if frontend deploys ahead of SQL migration.
       const tripsMissing = tripsRes.error?.message?.includes('trips');
       const failures = [friendsRes, accountsRes, categoriesRes, tripsMissing ? { error: null } : tripsRes, entriesRes, subsRes]
@@ -255,7 +258,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!accountsRes.error) setAccounts(accountsRes.data.map(toAccount));
       if (!categoriesRes.error) setCategories(categoriesRes.data.map(toCategory));
       if (!tripsRes.error) setTrips(tripsRes.data.map(toTrip));
-      if (!entriesRes.error) setEntries(entriesRes.data.map(toEntry));
+      const loaded = entriesRes.error ? null : entriesRes.data.map(toEntry);
+      if (loaded) setEntries(loaded);
       if (!subsRes.error) setSubscriptions(subsRes.data.map(toSubscription));
       if (!failures.length) {
         saveCache(uid, {
@@ -264,9 +268,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           entries: entriesRes.data.map(toEntry), subscriptions: subsRes.data.map(toSubscription),
         } satisfies Snapshot);
       }
+      return loaded;
     } catch (err: unknown) {
       console.error('Unexpected error loading data:', err);
       if (!isNetworkError(err)) setError(toError(err, 'Failed to load data'));
+      return null;
     } finally {
       setLoading(false);
     }
@@ -395,18 +401,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true, undoable: true };
     }
     if (user && isQueued(id)) {
+      const queued = loadOutbox(user.id).find((e) => e.id === id)!;
       const next = loadOutbox(user.id).filter((e) => e.id !== id);
       if (!saveOutbox(user.id, next)) return { success: false, error: STORAGE_ERROR };
       setOutbox(next);
-      // A sync may already have sent it; delete the server copy too (no-op if it never arrived).
-      if (navigator.onLine) await supabase.from('entries').delete().eq('id', id).eq('user_id', user.id);
+      if (!navigator.onLine) return { success: true };
+      // A sync may have sent it, or be sending it now: let that finish, then delete the server copy (no-op if none).
+      const sending = sendingRef.current?.id === id ? sendingRef.current.done : null;
+      await sending;
+      const { error } = await supabase.from('entries').delete().eq('id', id).eq('user_id', user.id);
+      if (error) {
+        queueEntry(queued); // keep it visible so it can be deleted again
+        return { success: false, error: toError(error, 'Failed deleting entry') };
+      }
+      if (sending) await loadData();
       return { success: true };
     }
     const result = await write('deleting entry', async (uid) => {
       ok(await supabase.from('entries').delete().eq('id', id).eq('user_id', uid));
     });
     return { ...result, undoable: result.success && activeUserId.current === user?.id };
-  }, [write, isQueued, user]);
+  }, [write, isQueued, queueEntry, loadData, user]);
 
   const restoreEntry = useCallback<AppContextType['restoreEntry']>((entry, ownerId) => {
     if (IS_DEMO_MODE) {
@@ -433,11 +448,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let sent = 0;
     let rejected = 0;
     try {
-      for (const e of queued) {
+      for (const { id } of queued) {
+        // Re-read: it may have been deleted or edited since this sync started.
+        const e = loadOutbox(uid).find((x) => x.id === id);
+        if (!e) continue;
         // save_entry owns rows by auth.uid(): never replay one user's queue under another session.
         if ((await supabase.auth.getSession()).data.session?.user.id !== uid) break;
         try {
-          await saveEntry(e);
+          const sending = saveEntry(e);
+          sendingRef.current = { id, done: sending.catch(() => undefined) };
+          await sending;
           // Drop it only if unchanged since we sent it; an edit made meanwhile stays queued and syncs next round.
           const sentJson = JSON.stringify(e);
           saveOutbox(uid, loadOutbox(uid).filter((x) => x.id !== e.id || JSON.stringify(x) !== sentJson));
@@ -447,6 +467,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // Server said no (e.g. its category was deleted). It stays queued; the user edits or deletes it.
           console.warn('Queued entry rejected:', err);
           rejected++;
+        } finally {
+          sendingRef.current = null;
         }
       }
       // Load server rows before dropping pending copies, so an open entry never flickers to "not found".
@@ -459,12 +481,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [user, saveEntry, loadData]);
 
   // Track connectivity; on reconnect sync the outbox and refresh. Retry every 30 s while entries wait (flaky signal fires no event).
+  // Same when the app is reopened: Realtime never replays what changed while the phone or laptop slept.
   useEffect(() => {
-    const up = () => { setOnline(true); void flushOutbox().then(() => loadData()); };
+    const refresh = () => void flushOutbox().then(() => loadData());
+    const up = () => { setOnline(true); refresh(); };
     const down = () => setOnline(false);
+    const reopened = () => { if (document.visibilityState === 'visible') refresh(); };
     window.addEventListener('online', up);
     window.addEventListener('offline', down);
-    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
+    document.addEventListener('visibilitychange', reopened);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+      document.removeEventListener('visibilitychange', reopened);
+    };
   }, [flushOutbox, loadData]);
 
   useEffect(() => {

@@ -1,5 +1,6 @@
-import React, { lazy, Suspense } from 'react';
-import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { lazy, Suspense, useEffect } from 'react';
+import { HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { BottomNav } from './components/BottomNav';
 import { GlobalSearch } from './components/GlobalSearch';
 import { AppProvider } from './context/AppContext';
@@ -10,6 +11,8 @@ import { ToastContainer } from './components/Toast';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FullPageLoading } from './components/LoadingSpinner';
 import { OfflineBanner } from './components/OfflineBanner';
+import { pageTransition } from './utils/animations';
+import { useAnimations } from './hooks/useAnimations';
 
 // Route-level code splitting — each screen is a separate JS chunk loaded on demand.
 const Login = lazy(() => import('./screens/Login').then(m => ({ default: m.Login })));
@@ -41,7 +44,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
   // One phone-width column on every screen, so rows and headers don't stretch across a desktop window.
   return (
-    <div className="max-w-lg mx-auto sm:border-x-2 border-black">
+    <div className="max-w-lg mx-auto sm:border-x-2 border-black min-h-screen">
       <OfflineBanner />
       <ErrorBoundary>{children}</ErrorBoundary>
     </div>
@@ -50,127 +53,144 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
 const AppContent: React.FC = () => {
   const { user } = useAuth();
+  const location = useLocation();
+  const { getVariants } = useAnimations();
+
+  // Scroll to top when navigating between distinct screens (preserve scroll on query-only updates)
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [location.pathname]);
 
   return (
     <div className="min-h-screen bg-neo-bg dark:bg-zinc-950 transition-colors duration-300">
       <Suspense fallback={<FullPageLoading />}>
-        <Routes>
-          <Route path="/" element={user ? <Navigate to="/dashboard" replace /> : <Login />} />
-          <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <Login />} />
-          <Route path="/connect-agent" element={<ErrorBoundary><ConnectAgent /></ErrorBoundary>} />
-          <Route
-            path="/dashboard"
-            element={
-              <ProtectedRoute>
-                <Home />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/friends"
-            element={
-              <ProtectedRoute>
-                <Friends />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/friends/:id"
-            element={
-              <ProtectedRoute>
-                <FriendDetail />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/add"
-            element={
-              <ProtectedRoute>
-                <AddEntry />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/entry/:id"
-            element={
-              <ProtectedRoute>
-                <AddEntry />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/ledger"
-            element={
-              <ProtectedRoute>
-                <Ledger />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/wallet"
-            element={
-              <ProtectedRoute>
-                <Wallet />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/charts"
-            element={
-              <ProtectedRoute>
-                <Charts />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/trips"
-            element={
-              <ProtectedRoute>
-                <Trips />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/profile"
-            element={
-              <ProtectedRoute>
-                <Profile />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/settings/categories"
-            element={
-              <ProtectedRoute>
-                <Categories />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/settings/subscriptions"
-            element={
-              <ProtectedRoute>
-                <Subscriptions />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/profile/import"
-            element={
-              <ProtectedRoute>
-                <ImportMoneyPlus />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/profile/agent-access"
-            element={
-              <ProtectedRoute>
-                <AgentAccess key={user?.id} />
-              </ProtectedRoute>
-            }
-          />
-        </Routes>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={location.pathname}
+            variants={getVariants(pageTransition)}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            <Routes location={location}>
+              <Route path="/" element={user ? <Navigate to="/dashboard" replace /> : <Login />} />
+              <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <Login />} />
+              <Route path="/connect-agent" element={<ErrorBoundary><ConnectAgent /></ErrorBoundary>} />
+              <Route
+                path="/dashboard"
+                element={
+                  <ProtectedRoute>
+                    <Home />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/friends"
+                element={
+                  <ProtectedRoute>
+                    <Friends />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/friends/:id"
+                element={
+                  <ProtectedRoute>
+                    <FriendDetail />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/add"
+                element={
+                  <ProtectedRoute>
+                    <AddEntry />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/entry/:id"
+                element={
+                  <ProtectedRoute>
+                    <AddEntry />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/ledger"
+                element={
+                  <ProtectedRoute>
+                    <Ledger />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/wallet"
+                element={
+                  <ProtectedRoute>
+                    <Wallet />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/charts"
+                element={
+                  <ProtectedRoute>
+                    <Charts />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/trips"
+                element={
+                  <ProtectedRoute>
+                    <Trips />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/profile"
+                element={
+                  <ProtectedRoute>
+                    <Profile />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/settings/categories"
+                element={
+                  <ProtectedRoute>
+                    <Categories />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/settings/subscriptions"
+                element={
+                  <ProtectedRoute>
+                    <Subscriptions />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/profile/import"
+                element={
+                  <ProtectedRoute>
+                    <ImportMoneyPlus />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/profile/agent-access"
+                element={
+                  <ProtectedRoute>
+                    <AgentAccess key={user?.id} />
+                  </ProtectedRoute>
+                }
+              />
+            </Routes>
+          </motion.div>
+        </AnimatePresence>
       </Suspense>
       {user && <GlobalSearch />}
       {user && <BottomNav />}
@@ -181,18 +201,20 @@ const AppContent: React.FC = () => {
 
 export default function App() {
   return (
-    <HashRouter>
-      <ToastProvider>
-        <AuthProvider>
-          <AppProvider>
-            <SearchProvider>
-              <ErrorBoundary>
-                <AppContent />
-              </ErrorBoundary>
-            </SearchProvider>
-          </AppProvider>
-        </AuthProvider>
-      </ToastProvider>
-    </HashRouter>
+    <MotionConfig reducedMotion="user">
+      <HashRouter>
+        <ToastProvider>
+          <AuthProvider>
+            <AppProvider>
+              <SearchProvider>
+                <ErrorBoundary>
+                  <AppContent />
+                </ErrorBoundary>
+              </SearchProvider>
+            </AppProvider>
+          </AuthProvider>
+        </ToastProvider>
+      </HashRouter>
+    </MotionConfig>
   );
 }

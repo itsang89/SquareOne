@@ -7,33 +7,32 @@ interface UseNumberCounterOptions {
 }
 
 /**
- * Hook to animate number changes from one value to another
+ * Hook to smoothly interpolate numeric values from current displayed value to targetValue.
+ * Interruptible: rapid target changes continue smoothly from the current rendered value.
  */
 export function useNumberCounter(
   targetValue: number,
   options: UseNumberCounterOptions = {}
 ) {
-  const { duration = 800, easing = easeOutCubic } = options;
+  const { duration = 420, easing = easeOutExpo } = options;
   const prefersReducedMotion = useReducedMotion();
   const [displayValue, setDisplayValue] = useState(targetValue);
   const animationRef = useRef<number | undefined>(undefined);
-  const previousValueRef = useRef(targetValue);
+  const currentValueRef = useRef(targetValue);
 
   useEffect(() => {
-    // If reduced motion, update instantly
     if (prefersReducedMotion) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setDisplayValue(targetValue);
-      previousValueRef.current = targetValue;
+      currentValueRef.current = targetValue;
       return;
     }
 
-    // If value hasn't changed, don't animate
-    if (previousValueRef.current === targetValue) {
+    if (currentValueRef.current === targetValue) {
       return;
     }
 
-    const startValue = previousValueRef.current;
+    const startValue = currentValueRef.current;
     const change = targetValue - startValue;
     const startTime = performance.now();
 
@@ -41,14 +40,13 @@ export function useNumberCounter(
       const elapsed = currentTime - startTime;
       const progress = Math.min(elapsed / duration, 1);
       const easedProgress = easing(progress);
-      
-      const currentValue = startValue + change * easedProgress;
+
+      const currentValue = progress < 1 ? startValue + change * easedProgress : targetValue;
+      currentValueRef.current = currentValue;
       setDisplayValue(currentValue);
 
       if (progress < 1) {
         animationRef.current = requestAnimationFrame(animate);
-      } else {
-        previousValueRef.current = targetValue;
       }
     };
 
@@ -64,7 +62,7 @@ export function useNumberCounter(
   return displayValue;
 }
 
-// Easing functions
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3);
+// Confident exponential deceleration matching EASE_OUT_EXPO
+function easeOutExpo(t: number): number {
+  return t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
 }

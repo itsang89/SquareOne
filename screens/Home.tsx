@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Search, Settings, Users } from 'lucide-react';
 import { NeoCard } from '../components/NeoCard';
 import { DayGroups } from '../components/DayGroups';
@@ -16,17 +17,21 @@ import { latestFx } from '../utils/entryUi';
 import { IS_DEMO_MODE } from '../utils/demoSeed';
 import { formatCurrency } from '../utils/formatters';
 import { hkd } from '../components/Charts/format';
+import { directionalSlide, EASE_OUT_EXPO } from '../utils/animations';
+import { useAnimations } from '../hooks/useAnimations';
 
 const iconBtn =
-  'w-12 h-12 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm active:shadow-none active:translate-y-0.5 flex flex-col items-center justify-center gap-0.5 text-black dark:text-zinc-100';
+  'w-12 h-12 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm neo-press-sm flex flex-col items-center justify-center gap-0.5 text-black dark:text-zinc-100';
 const iconLabel = 'text-[9px] font-black uppercase leading-none';
 
 export const Home: React.FC = () => {
   const { friends, entries, accounts, categories, trips, activeTripId, loading, error, refetch } = useAppContext();
   const { user } = useAuth();
   const { openSearch } = useSearch();
+  const { getVariants, prefersReducedMotion } = useAnimations();
 
   const owed = useMemo(() => totalOwed(entries), [entries]);
+  const owingFriendsCount = useMemo(() => friends.filter((f) => f.balance > 0).length, [friends]);
   const lookups = useMemo(() => ({ accounts, categories, friends, trips }), [accounts, categories, friends, trips]);
   const pinTrip = useMemo(() => featuredTrip(trips, activeTripId), [trips, activeTripId]);
   const pinStats = useMemo(() => (pinTrip ? computeTripStats(pinTrip, entries) : null), [pinTrip, entries]);
@@ -38,6 +43,11 @@ export const Home: React.FC = () => {
     return [tripCountdown(pinTrip), rate && `${formatCurrency(1, c)} = HK$${Number(rate.toFixed(4))}`].filter(Boolean).join(' · ');
   }, [pinTrip, entries, accounts]);
   const [week, setWeek] = useState(0); // 0 = this week, -1 = last week…
+  const [weekDir, setWeekDir] = useState(1);
+  const stepWeek = (delta: -1 | 1) => {
+    setWeekDir(delta);
+    setWeek((w) => w + delta);
+  };
   const range = useMemo(() => weekRange(week), [week]);
   const weekEntries = useMemo(() => {
     const from = range.from.getTime(), to = range.to.getTime();
@@ -48,17 +58,19 @@ export const Home: React.FC = () => {
   const weekLabel = week === 0 ? 'This week' : week === -1 ? 'Last week' : `${-week} weeks ago`;
   const weekDates = `${short(range.from)} – ${short(new Date(range.to.getTime() - 864e5))}`;
 
+  const tripBudgetPct = pinTrip?.budgetHkd && pinStats ? Math.min(100, Math.round((pinStats.totalHkd / pinTrip.budgetHkd) * 100)) : null;
+
   return (
     <div className="min-h-screen pb-28 bg-neo-bg dark:bg-zinc-950 transition-colors duration-300">
-      <header className="sticky top-0 z-20 bg-neo-bg/95 dark:bg-zinc-950/95 backdrop-blur-sm border-b-2 border-black px-5 py-3 flex items-center justify-between">
+      <header className="sticky top-0 z-20 bg-neo-bg/95 dark:bg-zinc-950/95 backdrop-blur-md border-b-2 border-black px-5 py-3 flex items-center justify-between">
         <div className="min-w-0">
-          <h2 className="text-xl font-black uppercase leading-none dark:text-zinc-100">SquareOne</h2>
+          <h2 className="text-xl font-black uppercase leading-none tracking-tight dark:text-zinc-100">SquareOne</h2>
           <p className="text-xs font-bold text-gray-600 dark:text-zinc-400 uppercase tracking-widest mt-1 truncate">Hi, {user?.name || 'there'}</p>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={openSearch} className={iconBtn} ><Search size={18} strokeWidth={2.5} aria-hidden="true" /><span className={iconLabel}>Search</span></button>
-          <Link to="/friends" className={iconBtn} ><Users size={18} strokeWidth={2.5} aria-hidden="true" /><span className={iconLabel}>Friends</span></Link>
-          <Link to="/profile" className={iconBtn} ><Settings size={18} strokeWidth={2.5} aria-hidden="true" /><span className={iconLabel}>Settings</span></Link>
+          <button type="button" onClick={openSearch} className={iconBtn}><Search size={18} strokeWidth={2.5} aria-hidden="true" /><span className={iconLabel}>Search</span></button>
+          <Link to="/friends" className={iconBtn}><Users size={18} strokeWidth={2.5} aria-hidden="true" /><span className={iconLabel}>Friends</span></Link>
+          <Link to="/profile" className={iconBtn}><Settings size={18} strokeWidth={2.5} aria-hidden="true" /><span className={iconLabel}>Settings</span></Link>
         </div>
       </header>
 
@@ -75,69 +87,153 @@ export const Home: React.FC = () => {
         {pinTrip && pinStats && (
           <Link
             to={`/trips?id=${pinTrip.id}`}
-            className="bg-neo-blue border-2 border-black shadow-neo p-3.5 flex items-center justify-between gap-3 text-black active:translate-y-0.5 active:shadow-neo-sm transition-all"
+            className="group block bg-neo-blue border-2 border-black shadow-neo neo-press p-3.5 text-black space-y-2.5"
           >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 bg-white border-2 border-black grid place-items-center text-lg shrink-0">
-                {pinTrip.icon || '✈️'}
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="font-black text-sm uppercase tracking-wide truncate">{pinTrip.name}</span>
-                  {activeTripId === pinTrip.id && (
-                    <span className="px-1.5 py-0.5 bg-neo-green border border-black text-[10px] font-black uppercase">
-                      Auto-tag ON
-                    </span>
-                  )}
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 bg-white border-2 border-black grid place-items-center text-lg shrink-0 transition-transform duration-150 group-hover:-rotate-3">
+                  {pinTrip.icon || '✈️'}
                 </div>
-                <p className="text-xs font-bold text-black/80 mt-0.5 tabular-nums truncate">
-                  {hkd(pinStats.totalHkd)}
-                  {pinTrip.budgetHkd ? ` / ${hkd(pinTrip.budgetHkd)}` : ''}
-                  {` · ${pinTrip.defaultCurrency} default`}
-                </p>
-                {pinStatus && <p className="text-xs font-bold text-black/80 tabular-nums">{pinStatus}</p>}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-black text-sm uppercase tracking-wide truncate">{pinTrip.name}</span>
+                    {activeTripId === pinTrip.id && (
+                      <span className="px-1.5 py-0.5 bg-neo-green border border-black text-[10px] font-black uppercase">
+                        Auto-tag ON
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-bold text-black/80 mt-0.5 tabular-nums truncate">
+                    {hkd(pinStats.totalHkd)}
+                    {pinTrip.budgetHkd ? ` / ${hkd(pinTrip.budgetHkd)}` : ''}
+                    {` · ${pinTrip.defaultCurrency} default`}
+                  </p>
+                  {pinStatus && <p className="text-xs font-bold text-black/80 tabular-nums">{pinStatus}</p>}
+                </div>
               </div>
+              <ChevronRight
+                size={20}
+                strokeWidth={2.5}
+                className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+              />
             </div>
-            <ChevronRight size={20} strokeWidth={2.5} className="shrink-0" />
+            {tripBudgetPct !== null && (
+              <div className="flex items-center gap-2">
+                <div className="flex-1 h-2 bg-white/80 border border-black overflow-hidden">
+                  <motion.div
+                    className={`h-full origin-left ${tripBudgetPct >= 90 ? 'bg-neo-red' : 'bg-neo-yellow'}`}
+                    initial={prefersReducedMotion ? { scaleX: tripBudgetPct / 100 } : { scaleX: 0 }}
+                    animate={{ scaleX: Math.max(0.02, tripBudgetPct / 100) }}
+                    transition={{ duration: 0.5, ease: EASE_OUT_EXPO }}
+                  />
+                </div>
+                <span className="text-[10px] font-black uppercase tabular-nums shrink-0">{tripBudgetPct}%</span>
+              </div>
+            )}
           </Link>
         )}
 
         <MonthSummary />
 
         <section>
-          <Link to="/friends" className="block bg-neo-orange border-2 border-black shadow-neo p-4 text-black">
-            <p className="text-xs font-bold uppercase tracking-widest text-black/70">Friends owe you</p>
-            <p className="text-3xl font-black tracking-tighter"><AnimatedNumber value={owed} decimals={2} prefix="HK$" /></p>
+          <Link
+            to="/friends"
+            className="group flex items-center justify-between gap-3 bg-neo-orange border-2 border-black shadow-neo neo-press p-4 text-black"
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-bold uppercase tracking-widest text-black/75">Friends owe you</p>
+                {owingFriendsCount > 0 && (
+                  <span className="px-1.5 py-0.5 bg-white/85 border border-black text-[10px] font-black uppercase leading-none">
+                    {owingFriendsCount} {owingFriendsCount === 1 ? 'friend' : 'friends'}
+                  </span>
+                )}
+              </div>
+              <p className="text-3xl font-black tracking-tighter mt-0.5">
+                <AnimatedNumber value={owed} decimals={2} prefix="HK$" />
+              </p>
+            </div>
+            <ChevronRight
+              size={22}
+              strokeWidth={2.75}
+              className="shrink-0 transition-transform duration-150 group-hover:translate-x-1"
+              aria-hidden="true"
+            />
           </Link>
         </section>
 
         <section className="space-y-3">
-          <div className="flex items-center justify-between bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm">
-            <button type="button" aria-label="Previous week" onClick={() => setWeek((w) => w - 1)} className="p-3 dark:text-zinc-100"><ChevronLeft size={22} /></button>
-            <div className="text-center" aria-live="polite">
-              <p className="font-black uppercase text-sm leading-tight dark:text-zinc-100">{weekLabel}</p>
-              <p className="text-xs font-medium text-gray-600 dark:text-zinc-400">{weekDates}</p>
+          <div className="flex items-center justify-between bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm overflow-hidden">
+            <button
+              type="button"
+              aria-label="Previous week"
+              onClick={() => stepWeek(-1)}
+              className="p-3 hover:bg-neo-yellow/30 active:bg-neo-yellow/60 transition-colors dark:text-zinc-100"
+            >
+              <ChevronLeft size={22} />
+            </button>
+            <div className="text-center flex-1 overflow-hidden" aria-live="polite">
+              <AnimatePresence mode="wait" initial={false} custom={weekDir}>
+                <motion.div
+                  key={week}
+                  custom={weekDir}
+                  variants={getVariants(directionalSlide)}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                >
+                  <p className="font-black uppercase text-sm leading-tight dark:text-zinc-100">{weekLabel}</p>
+                  <p className="text-xs font-medium text-gray-600 dark:text-zinc-400">{weekDates}</p>
+                </motion.div>
+              </AnimatePresence>
             </div>
-            <button type="button" aria-label="Next week" disabled={week === 0} onClick={() => setWeek((w) => w + 1)} className="p-3 disabled:opacity-20 dark:text-zinc-100"><ChevronRight size={22} /></button>
+            <button
+              type="button"
+              aria-label="Next week"
+              disabled={week === 0}
+              onClick={() => stepWeek(1)}
+              className="p-3 hover:bg-neo-yellow/30 active:bg-neo-yellow/60 transition-colors disabled:opacity-20 disabled:hover:bg-transparent dark:text-zinc-100"
+            >
+              <ChevronRight size={22} />
+            </button>
           </div>
 
           <div className="flex items-baseline justify-between px-1 text-sm font-bold tabular-nums">
             <span className="dark:text-zinc-100">
-              Spent {formatCurrency(totals.expense)}
-              {totals.income > 0 && <span className="text-neo-greenDark ml-3">Income {formatCurrency(totals.income)}</span>}
+              Spent <AnimatedNumber value={totals.expense} decimals={2} prefix="HK$" duration={320} />
+              {totals.income > 0 && (
+                <span className="text-neo-greenDark ml-3">
+                  Income <AnimatedNumber value={totals.income} decimals={2} prefix="HK$" duration={320} />
+                </span>
+              )}
             </span>
-            <Link to="/ledger" className="text-xs font-bold uppercase underline decoration-2 py-3 -my-3 pl-3 dark:text-zinc-100">Ledger</Link>
+            <Link to="/ledger" className="text-xs font-bold uppercase underline decoration-2 underline-offset-4 py-3 -my-3 pl-3 hover:text-black dark:text-zinc-100">
+              Ledger
+            </Link>
           </div>
 
           {loading ? (
             [1, 2, 3, 4].map((i) => <TransactionSkeleton key={i} />)
-          ) : weekEntries.length > 0 ? (
-            <div className="space-y-5"><DayGroups entries={weekEntries} lookups={lookups} /></div>
           ) : (
-            <NeoCard className="text-center py-8">
-              <p className="font-bold dark:text-zinc-100">No entries {week === 0 ? 'this week yet' : 'this week'}</p>
-              <p className="text-sm text-gray-600 dark:text-zinc-400 mt-1">{week === 0 ? 'Tap + to log an expense.' : 'Use the arrows to check another week.'}</p>
-            </NeoCard>
+            <AnimatePresence mode="wait" initial={false} custom={weekDir}>
+              <motion.div
+                key={week}
+                custom={weekDir}
+                variants={getVariants(directionalSlide)}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+              >
+                {weekEntries.length > 0 ? (
+                  <div className="space-y-5"><DayGroups entries={weekEntries} lookups={lookups} /></div>
+                ) : (
+                  <NeoCard className="text-center py-8">
+                    <p className="font-bold dark:text-zinc-100">No entries {week === 0 ? 'this week yet' : 'this week'}</p>
+                    <p className="text-sm text-gray-600 dark:text-zinc-400 mt-1">{week === 0 ? 'Tap + to log an expense.' : 'Use the arrows to check another week.'}</p>
+                  </NeoCard>
+                )}
+              </motion.div>
+            </AnimatePresence>
           )}
         </section>
       </div>

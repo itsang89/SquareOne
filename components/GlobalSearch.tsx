@@ -115,7 +115,7 @@ export const GlobalSearch: React.FC = () => {
               <button
                 type="button"
                 onClick={closeSearch}
-                className="shrink-0 w-11 h-11 flex items-center justify-center border-2 border-black bg-white hover:bg-neo-red/20 transition-colors"
+                className="shrink-0 w-11 h-11 flex items-center justify-center border-2 border-black bg-white hover:bg-neo-red/20 shadow-neo-sm neo-press-sm"
                 aria-label="Close search"
               >
                 <X size={20} className="text-black" />

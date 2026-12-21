@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Plus } from 'lucide-react';
 import type { Category } from '../../types';
 import { CategoryTile } from '../CategoryTile';
+import { collapsiblePanel } from '../../utils/animations';
+import { useAnimations } from '../../hooks/useAnimations';
 
 interface Props {
   categories: Category[]; // already most-used first
@@ -17,6 +20,7 @@ export const CategoryGrid: React.FC<Props> = ({ categories, selectedId, onSelect
   const [all, setAll] = useState(false);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
+  const { getVariants } = useAnimations();
   const shown = all ? categories : categories.slice(0, VISIBLE);
   // A selected category beyond the cut stays visible.
   const picked = categories.find((c) => c.id === selectedId);
@@ -35,22 +39,27 @@ export const CategoryGrid: React.FC<Props> = ({ categories, selectedId, onSelect
   return (
     <div>
       <div className="grid grid-cols-4 gap-2">
-        {shown.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            onClick={() => onSelect(c.id)}
-            aria-pressed={c.id === selectedId}
-            className={`flex flex-col items-center justify-center gap-1 py-2 px-1 border-2 border-black min-h-[68px] ${
-              c.id === selectedId ? 'shadow-neo-sm -translate-y-0.5 bg-neo-yellow' : 'bg-white dark:bg-zinc-900'
-            }`}
-          >
-            <CategoryTile category={c} size="sm" />
-            <span className={`text-[10px] font-bold uppercase leading-tight text-center line-clamp-2 break-words w-full ${c.id === selectedId ? 'text-black' : 'dark:text-zinc-100'}`}>{c.name}</span>
-          </button>
-        ))}
+        {shown.map((c) => {
+          const selected = c.id === selectedId;
+          return (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => onSelect(c.id)}
+              aria-pressed={selected}
+              className={`flex flex-col items-center justify-center gap-1 py-2 px-1 border-2 border-black min-h-[68px] select-none neo-press-sm ${
+                selected ? 'shadow-neo-sm bg-neo-yellow' : 'bg-white dark:bg-zinc-900 hover:bg-gray-50 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <CategoryTile category={c} size="sm" />
+              <span className={`text-[10px] font-bold uppercase leading-tight text-center line-clamp-2 break-words w-full ${selected ? 'text-black' : 'dark:text-zinc-100'}`}>
+                {c.name}
+              </span>
+            </button>
+          );
+        })}
         {!all && categories.length > VISIBLE && (
-          <button type="button" onClick={() => setAll(true)} className="border-2 border-dashed border-black text-[10px] font-black uppercase dark:text-zinc-100">
+          <button type="button" onClick={() => setAll(true)} className="border-2 border-dashed border-black text-[10px] font-black uppercase dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
             All {categories.length}
           </button>
         )}
@@ -58,27 +67,38 @@ export const CategoryGrid: React.FC<Props> = ({ categories, selectedId, onSelect
           type="button"
           onClick={() => setAdding((v) => !v)}
           aria-label="New category"
-          className="border-2 border-dashed border-black flex flex-col items-center justify-center gap-1 min-h-[68px] dark:text-zinc-100"
+          className="border-2 border-dashed border-black flex flex-col items-center justify-center gap-1 min-h-[68px] dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
         >
-          <Plus size={20} />
+          <Plus size={20} className={`transition-transform duration-150 ${adding ? 'rotate-45' : ''}`} />
           <span className="text-[10px] font-bold uppercase">New</span>
         </button>
       </div>
-      {adding && (
-        <div className="flex gap-2 mt-2">
-          <input
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void create()}
-            placeholder="Category name"
-            className="flex-1 border-2 border-black p-2 font-bold bg-white dark:bg-zinc-900 dark:text-zinc-100"
-          />
-          <button type="button" onClick={() => void create()} className="px-4 border-2 border-black bg-neo-green font-black uppercase text-sm shadow-neo-sm">
-            Add
-          </button>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {adding && (
+          <motion.div
+            key="new-category-form"
+            variants={getVariants(collapsiblePanel)}
+            initial="hidden"
+            animate="visible"
+            exit="hidden"
+            className="overflow-hidden"
+          >
+            <div className="flex gap-2 mt-2 pb-0.5">
+              <input
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void create()}
+                placeholder="Category name"
+                className="flex-1 border-2 border-black p-2 font-bold bg-white dark:bg-zinc-900 dark:text-zinc-100 focus:outline-none focus:shadow-neo-sm"
+              />
+              <button type="button" onClick={() => void create()} className="px-4 border-2 border-black bg-neo-green font-black uppercase text-sm shadow-neo-sm neo-press-sm text-black">
+                Add
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

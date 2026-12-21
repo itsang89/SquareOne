@@ -6,31 +6,35 @@ interface AnimatedNumberProps {
   decimals?: number;
   prefix?: string;
   suffix?: string;
+  signed?: boolean;
   className?: string;
 }
 
 /**
- * Component that animates number changes with smooth counting
+ * Component that animates number changes with crisp exponential counting
  */
 export function AnimatedNumber({
   value,
-  duration = 800,
+  duration = 420,
   decimals = 2,
   prefix = '',
   suffix = '',
+  signed = false,
   className = '',
 }: AnimatedNumberProps) {
   const displayValue = useNumberCounter(value, { duration });
+  const isNeg = displayValue < -0.0001;
+  const absValue = Math.abs(displayValue);
+  const sign = isNeg ? '-' : signed && displayValue > 0.0001 ? '+' : '';
 
-  // Format the number
-  const formattedValue = displayValue.toLocaleString('en-US', {
+  const formattedValue = absValue.toLocaleString('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
 
   return (
-    <span className={className}>
-      {prefix}{formattedValue}{suffix}
+    <span className={`tabular-nums ${className}`}>
+      {sign}{prefix}{formattedValue}{suffix}
     </span>
   );
 }

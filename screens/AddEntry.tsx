@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, CalendarDays, CopyPlus } from 'lucide-react';
+import { collapsiblePanel, springs } from '../utils/animations';
+import { useAnimations } from '../hooks/useAnimations';
 import { NeoButton } from '../components/NeoButton';
 import { NeoModal } from '../components/NeoModal';
 import { NeoInput } from '../components/NeoInput';
@@ -59,6 +62,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   const { user } = useAuth();
   const { entries, accounts, categories, friends, trips, activeTripId, addEntry, updateEntry, deleteEntry, restoreEntry, addCategory, addFriend, isProcessing } = useAppContext();
   const { success, show, error: showError } = useToast();
+  const { getVariants, getTransition } = useAnimations();
 
   const source = entry ?? entries.find((e) => e.id === preset.templateId);
   const initialKind: EntryKind = source?.kind ?? preset.kind ?? 'expense';
@@ -422,12 +426,12 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
 
   return (
     <div className="min-h-screen pb-32 bg-neo-bg dark:bg-zinc-950">
-      <header className="sticky top-0 z-30 bg-neo-bg/95 dark:bg-zinc-950/95 backdrop-blur-sm border-b-2 border-black px-5 py-3 flex items-center justify-between">
+      <header className="sticky top-0 z-30 bg-neo-bg/95 dark:bg-zinc-950/95 backdrop-blur-md border-b-2 border-black px-5 py-3 flex items-center justify-between">
         <button
           type="button"
           onClick={back}
           aria-label="Go back"
-          className="w-11 h-11 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm grid place-items-center text-black dark:text-zinc-100"
+          className="w-11 h-11 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm neo-press-sm grid place-items-center text-black dark:text-zinc-100"
         >
           <ArrowLeft size={24} aria-hidden="true" />
         </button>
@@ -435,7 +439,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
         {entry ? (
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => repeat(entry)} aria-label="Repeat as new entry" title="Repeat as new entry"
-              className="w-11 h-11 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm grid place-items-center text-black dark:text-zinc-100">
+              className="w-11 h-11 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm neo-press-sm grid place-items-center text-black dark:text-zinc-100">
               <CopyPlus size={20} aria-hidden="true" />
             </button>
             <DeleteConfirmButton size="header" onConfirm={() => void remove()} ariaLabel="Delete entry" />
@@ -443,12 +447,12 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
         ) : <div className="w-10" />}
       </header>
 
-      <main className="p-5 space-y-6 max-w-md mx-auto">
+      <main className="px-5 py-4 space-y-4 max-w-md mx-auto">
         {recent.length > 0 && (
           // One swipeable line so the form stays near the top; hidden once you start typing.
-          <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5" aria-label="Recent entries">
+          <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 py-0.5" aria-label="Recent entries">
             {recent.map((item) => (
-              <Chip key={item.id} onClick={() => repeat(item, true)} className="!py-1 text-xs">
+              <Chip key={item.id} onClick={() => repeat(item, true)} className="!min-h-[36px] !py-1 text-xs">
                 <span className="max-w-[9rem] truncate">{item.title || KIND_LABEL[item.kind]}</span>
                 <span className="text-gray-600 dark:text-zinc-400">{formatCurrency(item.amount, item.currency)}</span>
               </Chip>
@@ -456,26 +460,45 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
           </div>
         )}
         <div className="grid grid-cols-4 gap-2" role="group" aria-label="Entry type">
-          {KINDS.map(({ kind: k, color }) => (
-            <Chip key={k} active={kind === k} color={color} onClick={() => {
-              if (k !== kind) {
-                setOffsetPending(false);
-                setBillDraft(undefined);
-                if (k !== 'expense' && paidByFriend) {
-                  setPaidByFriend(false);
-                  if (accountId === null) setAccountId(undefined);
-                }
-                if (k !== 'expense') setCurrencyOverride(undefined);
-                else if (!entry && tripId) {
-                  const t = trips.find((x) => x.id === tripId);
-                  if (t?.defaultCurrency) setCurrencyOverride(t.defaultCurrency);
-                }
-              }
-              setKind(k);
-            }} className="justify-center !px-1 text-[11px] uppercase">
-              {KIND_LABEL[k]}
-            </Chip>
-          ))}
+          {KINDS.map(({ kind: k, color }) => {
+            const active = kind === k;
+            return (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  if (k !== kind) {
+                    setOffsetPending(false);
+                    setBillDraft(undefined);
+                    if (k !== 'expense' && paidByFriend) {
+                      setPaidByFriend(false);
+                      if (accountId === null) setAccountId(undefined);
+                    }
+                    if (k !== 'expense') setCurrencyOverride(undefined);
+                    else if (!entry && tripId) {
+                      const t = trips.find((x) => x.id === tripId);
+                      if (t?.defaultCurrency) setCurrencyOverride(t.defaultCurrency);
+                    }
+                  }
+                  setKind(k);
+                }}
+                className={`relative min-h-[42px] px-1 py-2 border-2 border-black text-[11px] font-black uppercase flex items-center justify-center select-none neo-press-sm ${
+                  active ? 'shadow-neo-sm text-black' : 'bg-white dark:bg-zinc-900 text-gray-700 dark:text-zinc-200 dark:border-zinc-500'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="entry-kind-plate"
+                    className={`absolute inset-0 ${color}`}
+                    transition={getTransition(springs.plate)}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{KIND_LABEL[k]}</span>
+              </button>
+            );
+          })}
         </div>
 
         {kind === 'expense' && liveTrips.length > 0 && (
@@ -771,19 +794,30 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
               type="button"
               onClick={() => setSplitOn((v) => !v)}
               aria-pressed={splitOn}
-              className={`w-full text-left px-4 py-3 border-2 border-black font-black uppercase text-sm shadow-neo-sm ${splitOn ? 'bg-neo-orange text-black' : 'bg-white dark:bg-zinc-900 dark:text-zinc-100'}`}
+              className={`w-full text-left px-4 py-3 border-2 border-black font-black uppercase text-sm shadow-neo-sm neo-press-sm ${splitOn ? 'bg-neo-orange text-black' : 'bg-white dark:bg-zinc-900 dark:text-zinc-100'}`}
             >
               {splitOn ? '✓ Split with friends' : 'Split with friends'}
             </button>
-            {splitOn && (
-              <div className="mt-3">
-                <SplitEditor
-                  friends={friends} ids={shareIds} onToggle={toggleShare} mode={mode} onMode={switchMode}
-                  custom={custom} onCustom={(fid, v) => setCustom((c) => ({ ...c, [fid]: v }))}
-                  each={each} mine={mine} owe={owe} currency={currency} onAddFriend={createFriend}
-                />
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {splitOn && (
+                <motion.div
+                  key="split-editor"
+                  variants={getVariants(collapsiblePanel)}
+                  initial="hidden"
+                  animate="visible"
+                  exit="hidden"
+                  className="overflow-hidden"
+                >
+                  <div className="mt-3">
+                    <SplitEditor
+                      friends={friends} ids={shareIds} onToggle={toggleShare} mode={mode} onMode={switchMode}
+                      custom={custom} onCustom={(fid, v) => setCustom((c) => ({ ...c, [fid]: v }))}
+                      each={each} mine={mine} owe={owe} currency={currency} onAddFriend={createFriend}
+                    />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
 
@@ -797,7 +831,20 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
               {day !== today && day !== yesterday ? dayLabel(day) : 'Pick date'}
             </Chip>
           </div>
-          {calendarOpen && <DatePicker value={day} today={today} onPick={pickDay} />}
+          <AnimatePresence initial={false}>
+            {calendarOpen && (
+              <motion.div
+                key="date-picker"
+                variants={getVariants(collapsiblePanel)}
+                initial="hidden"
+                animate="visible"
+                exit="hidden"
+                className="overflow-hidden"
+              >
+                <DatePicker value={day} today={today} onPick={pickDay} />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         <div>

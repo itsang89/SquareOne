@@ -1,7 +1,10 @@
 import React, { useEffect, useRef } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Delete, Divide, X, Minus, Plus } from 'lucide-react';
 import { calculateExpression } from '../../utils/calculator';
 import { formatCurrency } from '../../utils/formatters';
+import { collapsiblePanel, springs } from '../../utils/animations';
+import { useAnimations } from '../../hooks/useAnimations';
 
 interface AmountInputProps {
   amount: string;
@@ -25,6 +28,7 @@ export const AmountInput: React.FC<AmountInputProps> = ({
   onCurrencyChange,
   label = 'Amount',
 }) => {
+  const { getVariants, getTransition, prefersReducedMotion } = useAnimations();
   const result = calculateExpression(amount);
   const handleNumpad = (val: string) => {
     if (val === 'back') {
@@ -101,32 +105,43 @@ export const AmountInput: React.FC<AmountInputProps> = ({
   const isExpr = /[0-9.][+*/-][0-9.]/.test(amount);
   const shown = amount.replace(/\*/g, '×').replace(/\//g, '÷');
   const keys: { k: string; label: React.ReactNode; op?: boolean; aria?: string }[] = [
-    { k: '7', label: '7' }, { k: '8', label: '8' }, { k: '9', label: '9' }, { k: '/', label: <Divide size={22} />, op: true, aria: 'Divide' },
-    { k: '4', label: '4' }, { k: '5', label: '5' }, { k: '6', label: '6' }, { k: '*', label: <X size={22} />, op: true, aria: 'Multiply' },
-    { k: '1', label: '1' }, { k: '2', label: '2' }, { k: '3', label: '3' }, { k: '-', label: <Minus size={22} />, op: true, aria: 'Minus' },
-    { k: '.', label: '.' }, { k: '0', label: '0' }, { k: 'back', label: <Delete size={22} />, op: true, aria: 'Backspace' }, { k: '+', label: <Plus size={22} />, op: true, aria: 'Plus' },
+    { k: '7', label: '7' }, { k: '8', label: '8' }, { k: '9', label: '9' }, { k: '/', label: <Divide size={20} />, op: true, aria: 'Divide' },
+    { k: '4', label: '4' }, { k: '5', label: '5' }, { k: '6', label: '6' }, { k: '*', label: <X size={20} />, op: true, aria: 'Multiply' },
+    { k: '1', label: '1' }, { k: '2', label: '2' }, { k: '3', label: '3' }, { k: '-', label: <Minus size={20} />, op: true, aria: 'Minus' },
+    { k: '.', label: '.' }, { k: '0', label: '0' }, { k: 'back', label: <Delete size={20} />, op: true, aria: 'Backspace' }, { k: '+', label: <Plus size={20} />, op: true, aria: 'Plus' },
   ];
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <div className="w-full bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm overflow-hidden">
         {currencies && currencies.length > 1 && onCurrencyChange && (
-          <div className="flex items-center justify-between px-4 pt-3 pb-1">
+          <div className="flex items-center justify-between px-4 pt-2.5 pb-1">
             <span className="text-xs font-bold uppercase tracking-widest text-gray-600 dark:text-zinc-400">{label}</span>
-            <div className="flex border-2 border-black bg-neo-bg dark:bg-zinc-950 text-xs font-black" role="group" aria-label="Currency">
-              {currencies.map((c, idx) => (
-                <button
-                  key={c}
-                  type="button"
-                  aria-pressed={currency === c}
-                  onClick={() => onCurrencyChange(c)}
-                  className={`px-3 py-2.5 ${idx < currencies.length - 1 ? 'border-r-2 border-black' : ''} ${
-                    currency === c ? 'bg-neo-yellow text-black' : 'text-gray-600 dark:text-zinc-300'
-                  }`}
-                >
-                  {c}
-                </button>
-              ))}
+            <div className="flex border-2 border-black bg-neo-bg dark:bg-zinc-950 text-xs font-black relative" role="group" aria-label="Currency">
+              {currencies.map((c, idx) => {
+                const active = currency === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onCurrencyChange(c)}
+                    className={`relative px-3 py-2 select-none transition-colors duration-150 ${idx < currencies.length - 1 ? 'border-r-2 border-black' : ''} ${
+                      active ? 'text-black' : 'text-gray-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/5'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="entry-currency-plate"
+                        className="absolute inset-0 bg-neo-yellow"
+                        transition={getTransition(springs.plate)}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="relative z-10">{c}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -134,45 +149,62 @@ export const AmountInput: React.FC<AmountInputProps> = ({
           type="button"
           onClick={onToggleNumpad}
           aria-label={showNumpad ? 'Hide keypad' : 'Show keypad'}
-          className={`w-full flex flex-col items-center justify-center ${currencies && currencies.length > 1 ? 'pt-2 pb-5' : 'py-5'}`}
+          className={`w-full flex flex-col items-center justify-center hover:bg-neo-yellow/10 dark:hover:bg-zinc-800/40 transition-colors ${currencies && currencies.length > 1 ? 'pt-1.5 pb-4' : 'py-4'}`}
         >
           {!(currencies && currencies.length > 1) && (
             <span className="text-xs font-bold uppercase tracking-widest text-gray-600 dark:text-zinc-400">{label}</span>
           )}
-          <span className="mt-1 flex items-baseline justify-center gap-1.5 px-4 break-all text-black dark:text-zinc-100">
+          <motion.span
+            key={amount}
+            initial={prefersReducedMotion ? false : { scale: 1.03 }}
+            animate={{ scale: 1 }}
+            transition={{ duration: 0.12 }}
+            className="mt-1 flex items-baseline justify-center gap-1.5 px-4 break-all text-black dark:text-zinc-100"
+          >
             <span className="text-2xl font-bold text-gray-600 dark:text-zinc-400">{symbol}</span>
             <span className="text-5xl font-black tracking-tight tabular-nums">{shown}</span>
-          </span>
+          </motion.span>
           {isExpr && result.status === 'valid' && (
             <span className="mt-1 text-sm font-bold text-gray-600 dark:text-zinc-400 tabular-nums">= {formatCurrency(result.value, currency)}</span>
           )}
         </button>
       </div>
 
-      {showNumpad && (
-        <div className="grid grid-cols-4 gap-2">
-          {keys.map(({ k, label, op, aria }) => (
-            <button
-              key={k}
-              type="button"
-              aria-label={aria}
-              onClick={() => handleNumpad(k)}
-              className={`h-12 border-2 border-black grid place-items-center text-2xl font-bold text-black dark:text-zinc-100 active:translate-y-0.5 active:shadow-none shadow-neo-sm transition-transform ${
-                op ? 'bg-neo-bg dark:bg-zinc-800' : 'bg-white dark:bg-zinc-900'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => handleNumpad('=')}
-            className="col-span-4 h-12 border-2 border-black bg-neo-yellow text-black font-black uppercase tracking-widest shadow-neo-sm active:translate-y-0.5 active:shadow-none transition-transform"
+      <AnimatePresence initial={false}>
+        {showNumpad && (
+          <motion.div
+            key="amount-numpad"
+            variants={getVariants(collapsiblePanel)}
+            initial="hidden"
+            animate="visible"
+            exit="hidden"
+            className="overflow-hidden"
           >
-            {isExpr ? '= Done' : 'Done'}
-          </button>
-        </div>
-      )}
+            <div className="grid grid-cols-4 gap-2 pt-0.5 pb-1">
+              {keys.map(({ k, label, op, aria }) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-label={aria}
+                  onClick={() => handleNumpad(k)}
+                  className={`h-11 border-2 border-black grid place-items-center text-xl font-bold text-black dark:text-zinc-100 shadow-neo-sm neo-key select-none ${
+                    op ? 'bg-neo-bg dark:bg-zinc-800 hover:bg-neo-yellow/25 dark:hover:bg-zinc-700' : 'bg-white dark:bg-zinc-900 hover:bg-gray-50 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => handleNumpad('=')}
+                className="col-span-4 h-11 border-2 border-black bg-neo-yellow hover:bg-[#f5c518] text-black font-black uppercase tracking-widest shadow-neo-sm neo-key select-none"
+              >
+                {isExpr ? '= Done' : 'Done'}
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

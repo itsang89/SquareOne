@@ -129,7 +129,8 @@ export function getLastActivity(friendId: string, entries: Entry[], now = new Da
     .map((e) => new Date(e.occurredAt).getTime());
   if (times.length === 0) return 'Never';
   const date = new Date(Math.max(...times));
-  const diffDays = Math.floor((now.getTime() - date.getTime()) / 86_400_000);
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((midnight(now) - midnight(date)) / 86_400_000); // round: DST days are 23 or 25 h
   if (diffDays <= 0) return 'Today';
   if (diffDays === 1) return 'Yesterday';
   if (diffDays < 7) return `${diffDays} days ago`;

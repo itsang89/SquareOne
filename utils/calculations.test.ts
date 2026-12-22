@@ -171,6 +171,12 @@ describe('getLastActivity', () => {
     const s = entry({ kind: 'settlement', amount: 1, friendId: 'alex', occurredAt: at(2026, 1, 20, 8) });
     expect(getLastActivity('alex', [dinner, s], now)).toBe('Today');
   });
+  it('counts calendar days, not 24-hour blocks', () => {
+    const lastNight = entry({ kind: 'settlement', amount: 1, friendId: 'alex', occurredAt: at(2026, 1, 19, 22) });
+    expect(getLastActivity('alex', [lastNight], new Date(2026, 0, 20, 0, 5))).toBe('Yesterday');
+    expect(getLastActivity('alex', [lastNight], new Date(2026, 0, 20, 9))).toBe('Yesterday');
+    expect(getLastActivity('alex', [lastNight], new Date(2026, 0, 21, 9))).toBe('2 days ago');
+  });
 });
 
 describe('weekRange', () => {

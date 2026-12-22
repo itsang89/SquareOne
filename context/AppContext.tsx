@@ -619,27 +619,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [write]
   );
   const updateTrip = useCallback<AppContextType['updateTrip']>(
-    (id, u) => {
-      if (u.archived && activeTripIdState === id) setActiveTripId(null);
+    async (id, u) => {
+      const stopAutoTag = () => { if (u.archived && activeTripIdState === id) setActiveTripId(null); };
       if (IS_DEMO_MODE) {
+        stopAutoTag();
         setTrips((prev) => prev.map((t) => (t.id === id ? { ...t, ...u, name: u.name !== undefined ? u.name.trim() : t.name } : t)));
-        return Promise.resolve({ success: true });
+        return { success: true };
       }
-      return write('updating trip', async (uid) => ok(await supabase.from('trips')
+      const r = await write('updating trip', async (uid) => ok(await supabase.from('trips')
         .update(tripRow(u))
         .eq('id', id).eq('user_id', uid)));
+      if (r.success) stopAutoTag();
+      return r;
     },
     [write, activeTripIdState, setActiveTripId]
   );
   const deleteTrip = useCallback(
-    (id: string) => {
-      if (activeTripIdState === id) setActiveTripId(null);
+    async (id: string): Promise<Result> => {
+      const stopAutoTag = () => { if (activeTripIdState === id) setActiveTripId(null); };
       if (IS_DEMO_MODE) {
+        stopAutoTag();
         setTrips((prev) => prev.filter((t) => t.id !== id));
         setEntries((prev) => prev.map((e) => (e.tripId === id ? { ...e, tripId: undefined } : e)));
-        return Promise.resolve({ success: true });
+        return { success: true };
       }
-      return write('deleting trip', async (uid) => ok(await supabase.from('trips').delete().eq('id', id).eq('user_id', uid)));
+      const r = await write('deleting trip', async (uid) => ok(await supabase.from('trips').delete().eq('id', id).eq('user_id', uid)));
+      if (r.success) stopAutoTag();
+      return r;
     },
     [write, activeTripIdState, setActiveTripId]
   );

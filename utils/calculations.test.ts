@@ -177,6 +177,14 @@ describe('getLastActivity', () => {
     expect(getLastActivity('alex', [lastNight], new Date(2026, 0, 20, 9))).toBe('Yesterday');
     expect(getLastActivity('alex', [lastNight], new Date(2026, 0, 21, 9))).toBe('2 days ago');
   });
+  it('ignores entries dated after today', () => {
+    const past = entry({ kind: 'settlement', amount: 1, friendId: 'alex', occurredAt: at(2026, 1, 19) });
+    const next = entry({ kind: 'settlement', amount: 1, friendId: 'alex', occurredAt: at(2026, 1, 25) });
+    const laterToday = entry({ kind: 'settlement', amount: 1, friendId: 'alex', occurredAt: at(2026, 1, 20, 18) });
+    expect(getLastActivity('alex', [next, past], now)).toBe('Yesterday');
+    expect(getLastActivity('alex', [next, laterToday, past], now)).toBe('Today');
+    expect(getLastActivity('alex', [next], now)).toBe('Upcoming');
+  });
 });
 
 describe('weekRange', () => {

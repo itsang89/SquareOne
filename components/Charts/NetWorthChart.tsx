@@ -13,11 +13,13 @@ interface Props {
   /** First entry is the opening value (before the period); the rest are period points. */
   points: NWPoint[];
   hasData: boolean;
+  /** What the closing value is: "Now", or "End of Nov 2026" for a past period. */
+  closeLabel: string;
   /** Show a per-point change table (year view). */
   table: boolean;
 }
 
-export const NetWorthChart: React.FC<Props> = ({ points, hasData, table }) => {
+export const NetWorthChart: React.FC<Props> = ({ points, hasData, closeLabel, table }) => {
   const reduced = useReducedMotion();
   if (!hasData) {
     return (
@@ -35,7 +37,7 @@ export const NetWorthChart: React.FC<Props> = ({ points, hasData, table }) => {
     <div className="space-y-4">
       <NeoCard className="flex gap-3">
         <div className="flex-1">
-          <div className="text-[10px] font-bold uppercase text-gray-600 dark:text-zinc-400">Now</div>
+          <div className="text-[10px] font-bold uppercase text-gray-600 dark:text-zinc-400">{closeLabel}</div>
           <div className="font-black text-xl">{hkd(close)}</div>
         </div>
         <div className="text-right">

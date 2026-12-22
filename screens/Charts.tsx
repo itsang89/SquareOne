@@ -209,7 +209,7 @@ export const Charts: React.FC = () => {
             ) : tab === 'trend' ? (
               <TrendChart series={data.series} daily={month !== null} days={data.elapsed} />
             ) : (
-              <NetWorthChart points={data.points} hasData={accounts.length > 0 || entries.length > 0} table={month === null} />
+              <NetWorthChart points={data.points} hasData={accounts.length > 0 || entries.length > 0} closeLabel={isCurrent ? 'Now' : `End of ${title}`} table={month === null} />
             )}
           </motion.div>
         </AnimatePresence>

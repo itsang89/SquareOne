@@ -113,3 +113,12 @@ describe('latestFx unset rates', () => {
     expect(latestFx([{ ...base, id: 'a', fxRate: 1 }, { ...base, id: 'b', fxRate: 10.12 }]).GBP).toBe(10.12);
   });
 });
+
+describe('latestFx and subscriptions', () => {
+  const own = e({ id: 'own', currency: 'GBP', fxRate: 10, occurredAt: '2026-11-01T10:00:00Z' });
+  const posted = e({ id: 'sub', currency: 'GBP', fxRate: 9, subscriptionId: 's1' });
+  it('ignores a newer subscription rate when you booked one yourself', () => {
+    expect(latestFx([posted, own]).GBP).toBe(10);
+    expect(latestFx([posted]).GBP).toBe(9);
+  });
+});

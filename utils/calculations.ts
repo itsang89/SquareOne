@@ -128,9 +128,11 @@ export function getLastActivity(friendId: string, entries: Entry[], now = new Da
     .filter((e) => e.friendId === friendId || e.shares.some((s) => s.friendId === friendId))
     .map((e) => new Date(e.occurredAt).getTime());
   if (times.length === 0) return 'Never';
-  const date = new Date(Math.max(...times));
   // Local calendar date as a UTC day number, so every day is exactly 24 h (no DST).
   const dayNumber = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
+  const past = times.filter((t) => dayNumber(new Date(t)) <= dayNumber(now)); // an entry can be dated ahead
+  if (past.length === 0) return 'Upcoming';
+  const date = new Date(Math.max(...past));
   const diffDays = dayNumber(now) - dayNumber(date);
   if (diffDays <= 0) return 'Today';
   if (diffDays === 1) return 'Yesterday';

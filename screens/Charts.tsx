@@ -71,7 +71,7 @@ export const Charts: React.FC = () => {
     const pts = cur && range.from.getTime() <= now.getTime() ? [...past, { ...cur, at: now }] : past;
     const nw = netWorthSeries(accounts, entries, [endOf(range.from), ...pts.map((p) => p.at)], latestFx(entries, accounts));
     const points: NWPoint[] = nw.map((p, i) => ({ label: i === 0 ? '' : pts[i - 1].label, value: p.value }));
-    return { expense: cats('expense'), income: cats('income'), series, elapsed, points };
+    return { expense: cats('expense'), income: cats('income'), series, elapsed, points, ended: range.to.getTime() <= now.getTime() };
   }, [entries, scopedEntries, accounts, year, month, range]);
 
   const title = month === null ? String(year) : `${MONTHS[month]} ${year}`;
@@ -209,7 +209,7 @@ export const Charts: React.FC = () => {
             ) : tab === 'trend' ? (
               <TrendChart series={data.series} daily={month !== null} days={data.elapsed} />
             ) : (
-              <NetWorthChart points={data.points} hasData={accounts.length > 0 || entries.length > 0} table={month === null} />
+              <NetWorthChart points={data.points} hasData={accounts.length > 0 || entries.length > 0} closeLabel={data.ended ? `End of ${title}` : 'Now'} table={month === null} />
             )}
           </motion.div>
         </AnimatePresence>

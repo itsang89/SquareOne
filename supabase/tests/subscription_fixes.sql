@@ -89,6 +89,11 @@ begin
   perform public.post_due_subscriptions();
   perform set_config('squareone.cron', 'off', true);
   assert public.agent_fx_rate(u, 'GBP') = 9, 'a subscription rate is used when it is the only one';
+  -- Bank evidence beats it too, even if the posted entry stores a billed amount in its own currency.
+  update public.entries set account_amount = amount where user_id = u;
+  insert into public.entries (user_id, kind, title, amount, currency, fx_rate, account_id, account_amount, occurred_at)
+    values (u, 'expense', 'Online', 110, 'HKD', 1, acct, 10, now() - interval '30 days');
+  assert public.agent_fx_rate(u, 'GBP') = 11, 'a bank-implied rate wins over a newer subscription';
   insert into public.entries (user_id, kind, title, amount, currency, fx_rate, account_id, occurred_at)
     values (u, 'income', 'Pay', 100, 'GBP', 10, acct, now() - interval '20 days');
   assert public.agent_fx_rate(u, 'GBP') = 10, 'your own booked rate wins over a newer subscription';

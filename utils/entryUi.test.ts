@@ -121,4 +121,10 @@ describe('latestFx and subscriptions', () => {
     expect(latestFx([posted, own]).GBP).toBe(10);
     expect(latestFx([posted]).GBP).toBe(9);
   });
+  it('prefers a bank-implied rate, even if the posted entry stores a billed amount', () => {
+    const gbp: Account = { id: 'g', name: 'Monzo', currency: 'GBP', archived: false, sort: 0 };
+    const billed = { ...posted, accountId: 'g', accountAmount: 100 };
+    const online = e({ id: 'o', amount: 110, accountId: 'g', accountAmount: 10, occurredAt: '2026-11-01T10:00:00Z' });
+    expect(latestFx([billed, online], [gbp]).GBP).toBe(11);
+  });
 });

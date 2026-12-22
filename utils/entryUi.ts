@@ -45,7 +45,7 @@ export function latestFx(entries: Entry[], accounts: Account[] = []): Record<str
   for (const e of entries) {
     for (const [id, amount] of [[e.accountId, e.accountAmount], [e.toAccountId, e.toAmount]] as const) {
       const c = id ? currencyOf.get(id) : undefined;
-      if (!c || c === 'HKD' || !amount || c in fx) continue;
+      if (!c || c === 'HKD' || c === e.currency || !amount || c in fx) continue;
       const rate = exactRate(e.amount, e.fxRate, amount);
       if (rate > 0) fx[c] = rate;
     }

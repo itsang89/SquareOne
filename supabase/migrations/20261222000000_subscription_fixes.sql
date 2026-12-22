@@ -34,18 +34,23 @@ create trigger accounts_block_subscription_archive before update on public.accou
 
 create function public.subscriptions_block_archived_account() returns trigger
 language plpgsql set search_path = '' as $$
+declare
+  is_archived boolean;
 begin
-  if exists (select 1 from public.accounts a where a.id = new.account_id and a.user_id = new.user_id and a.archived) then
+  -- The lock makes a simultaneous archive wait for this change, or this change wait for it.
+  select a.archived into is_archived from public.accounts a where a.id = new.account_id and a.user_id = new.user_id for share;
+  if is_archived then
     raise exception 'That subscription''s account is archived. Restore it or choose another account first.' using errcode = 'PT409';
   end if;
   return new;
 end;
 $$;
--- Subscriptions already on an archived account are paused; they show as paused in the app.
-update public.subscriptions s set active = false
-  from public.accounts a where a.id = s.account_id and a.user_id = s.user_id and a.archived and s.active;
 create trigger subscriptions_block_archived_account before insert or update of active, account_id on public.subscriptions
   for each row when (new.active and new.account_id is not null) execute function public.subscriptions_block_archived_account();
+-- Subscriptions already on an archived account are paused; they show as paused in the app. Runs after
+-- the triggers exist: they lock out other writes until commit, so none slips in between.
+update public.subscriptions s set active = false
+  from public.accounts a where a.id = s.account_id and a.user_id = s.user_id and a.archived and s.active;
 
 -- 3. A posted subscription carries the rate saved on its rule, which may be old. Use it only when
 --    there is no other evidence. Mirrors latestFx in utils/entryUi.ts.
@@ -58,7 +63,7 @@ language sql stable set search_path = '' as $$
     (select round(e.amount * e.fx_rate / x.amt, 6) from public.entries e
      cross join lateral (values (e.account_id, e.account_amount, 0), (e.to_account_id, e.to_amount, 1)) x(account_id, amt, side)
      join public.accounts a on a.id = x.account_id and a.user_id = p_user and a.currency = p_currency
-     where e.user_id = p_user and x.amt > 0 and round(e.amount * e.fx_rate / x.amt, 6) > 0
+     where e.user_id = p_user and e.currency <> p_currency and x.amt > 0 and round(e.amount * e.fx_rate / x.amt, 6) > 0
      order by e.occurred_at desc, e.id, x.side limit 1),
     (select e.fx_rate from public.entries e where e.user_id = p_user and e.currency = p_currency and e.fx_rate <> 1
      order by e.occurred_at desc, e.id limit 1)) end;

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Search, SlidersHorizontal, X } from 'lucide-react';
@@ -9,7 +9,7 @@ import { TransactionSkeleton } from '../components/LoadingSkeleton';
 import { SELECT_CLASS } from '../components/Chip';
 import { useAppContext } from '../context/AppContext';
 import { localMonth, rangeTotals, monthRange } from '../utils/calculations';
-import { KIND_LABEL } from '../utils/entryUi';
+import { indexById, KIND_LABEL } from '../utils/entryUi';
 import { matchesEntryQuery, normalizeSearchQuery } from '../utils/search';
 import { categoryStyle } from '../utils/categoryStyle';
 import { collapsiblePanel, directionalSlide, springs } from '../utils/animations';
@@ -38,6 +38,7 @@ export const Ledger: React.FC = () => {
   const { getVariants, getTransition, prefersReducedMotion } = useAnimations();
 
   const q = params.get('q') ?? '';
+  const deferredQ = useDeferredValue(q);
   const month = params.get('month') ?? thisMonth();
   const kind = params.get('kind') ?? '';
   const category = params.get('category') ?? '';
@@ -61,7 +62,7 @@ export const Ledger: React.FC = () => {
   const lookups = useMemo(() => ({ accounts, categories, friends, trips }), [accounts, categories, friends, trips]);
 
   const filtered = useMemo(() => {
-    const nq = normalizeSearchQuery(q);
+    const nq = normalizeSearchQuery(deferredQ);
     return entries.filter((e) => {
       if (month !== 'all' && localMonth(e.occurredAt) !== month) return false;
       if (kind && e.kind !== kind) return false;
@@ -73,7 +74,7 @@ export const Ledger: React.FC = () => {
       if (trip && trip !== 'normal' && trip !== 'trips' && e.tripId !== trip) return false;
       return !nq || matchesEntryQuery(e, nq, lookups);
     });
-  }, [entries, q, month, kind, category, account, friend, trip, lookups]);
+  }, [entries, deferredQ, month, kind, category, account, friend, trip, lookups]);
 
   const totals = useMemo(() => {
     if (month === 'all') return rangeTotals(filtered);
@@ -89,14 +90,14 @@ export const Ledger: React.FC = () => {
   const tripLabel = (id: string) => {
     if (id === 'normal') return 'Normal HK';
     if (id === 'trips') return 'All trips';
-    const t = trips.find((x) => x.id === id);
+    const t = indexById(trips).get(id);
     return t ? `${t.icon ? `${t.icon} ` : ''}${t.name}` : 'Trip';
   };
   const activeChips = [
     kind && { key: 'kind', label: KIND_LABEL[kind as EntryKind] ?? kind },
-    category && { key: 'category', label: categories.find((c) => c.id === category)?.name ?? 'Category' },
-    account && { key: 'account', label: accounts.find((a) => a.id === account)?.name ?? 'Account' },
-    friend && { key: 'friend', label: friends.find((f) => f.id === friend)?.name ?? 'Friend' },
+    category && { key: 'category', label: indexById(categories).get(category)?.name ?? 'Category' },
+    account && { key: 'account', label: indexById(accounts).get(account)?.name ?? 'Account' },
+    friend && { key: 'friend', label: indexById(friends).get(friend)?.name ?? 'Friend' },
     trip && { key: 'trip', label: tripLabel(trip) },
   ].filter(Boolean) as { key: string; label: string }[];
 
@@ -120,19 +121,16 @@ export const Ledger: React.FC = () => {
               <ChevronLeft size={20} />
             </button>
             <div className="flex-1 text-center overflow-hidden" aria-live="polite">
-              <AnimatePresence mode="wait" initial={false} custom={monthDir}>
-                <motion.span
-                  key={month}
-                  custom={monthDir}
-                  variants={getVariants(directionalSlide)}
-                  initial="initial"
-                  animate="animate"
-                  exit="exit"
-                  className="inline-block font-black uppercase text-sm dark:text-zinc-100"
-                >
-                  {monthText}
-                </motion.span>
-              </AnimatePresence>
+              <motion.span
+                key={month}
+                custom={monthDir}
+                variants={getVariants(directionalSlide)}
+                initial="initial"
+                animate="animate"
+                className="inline-block font-black uppercase text-sm dark:text-zinc-100"
+              >
+                {monthText}
+              </motion.span>
             </div>
             <button
               type="button"

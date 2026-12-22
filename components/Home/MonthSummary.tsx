@@ -1,11 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import { NeoCard } from '../NeoCard';
 import { AnimatedNumber } from '../AnimatedNumber';
 import { useAppContext } from '../../context/AppContext';
-import { categoryName, monthRange, pctChange, rangeTotals, totalsByCategory } from '../../utils/calculations';
+import { categoryName, getTimezoneRevision, localDay, monthRange, onTimezoneChange, pctChange, rangeTotals, totalsByCategory } from '../../utils/calculations';
+import { indexById } from '../../utils/entryUi';
 import { categoryStyle } from '../../utils/categoryStyle';
 import { featuredTrip, filterByScope } from '../../utils/trips';
 import { collapsiblePanel, EASE_OUT_EXPO, springs } from '../../utils/animations';
@@ -23,7 +24,10 @@ export const MonthSummary: React.FC = () => {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(KEY) === '1');
   const toggle = () => setCollapsed((c) => { localStorage.setItem(KEY, c ? '0' : '1'); return !c; });
 
-  const hasTrips = trips.some((t) => !t.archived) || entries.some((e) => Boolean(e.tripId));
+  const hasTrips = useMemo(
+    () => trips.some((t) => !t.archived) || entries.some((e) => Boolean(e.tripId)),
+    [trips, entries]
+  );
   const pin = useMemo(() => featuredTrip(trips, activeTripId), [trips, activeTripId]);
 
   const [scope, setScopeState] = useState<SpendScope>(() => localStorage.getItem(SCOPE_KEY) || 'normal');
@@ -39,22 +43,34 @@ export const MonthSummary: React.FC = () => {
       ? scope
       : trips.some((t) => t.id === scope) ? scope : 'normal';
 
+  const [tzRev, setTzRev] = useState(() => getTimezoneRevision());
+  useEffect(() => onTimezoneChange(() => setTzRev(getTimezoneRevision())), []);
   const scopedEntries = useMemo(() => filterByScope(entries, effectiveScope), [entries, effectiveScope]);
-  const now = new Date();
-  const thisMonth = monthRange(now.getFullYear(), now.getMonth());
-  const cur = rangeTotals(scopedEntries, thisMonth);
+  const todayKey = localDay(new Date().toISOString());
+  const { thisMonth, prevToDate } = useMemo(() => {
+    void tzRev;
+    const [y, m, d] = todayKey.split('-').map(Number);
+    const curMonth = monthRange(y, m - 1);
+    const prevMonth = monthRange(y, m - 2);
+    const sameDay = new Date(y, m - 2, d + 1);
+    return {
+      thisMonth: curMonth,
+      prevToDate: { from: prevMonth.from, to: sameDay < prevMonth.to ? sameDay : prevMonth.to },
+    };
+  }, [todayKey, tzRev]);
+
+  const cur = useMemo(() => rangeTotals(scopedEntries, thisMonth), [scopedEntries, thisMonth]);
   const tripsThisMonth = useMemo(
-    () => (hasTrips ? rangeTotals(filterByScope(entries, 'trips'), thisMonth).expense : 0),
-    [entries, hasTrips, thisMonth]
+    () => (hasTrips && effectiveScope === 'normal' ? rangeTotals(filterByScope(entries, 'trips'), thisMonth).expense : 0),
+    [entries, hasTrips, effectiveScope, thisMonth]
   );
 
   // Compare like for like: last month up to the same day, not the full month.
-  const prevMonth = monthRange(now.getFullYear(), now.getMonth() - 1);
-  const sameDay = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate() + 1);
-  const prev = rangeTotals(scopedEntries, { from: prevMonth.from, to: sameDay < prevMonth.to ? sameDay : prevMonth.to });
+  const prev = useMemo(() => (collapsed ? { expense: 0, income: 0, net: 0 } : rangeTotals(scopedEntries, prevToDate)), [collapsed, scopedEntries, prevToDate]);
   const diff = cur.expense - prev.expense;
   const pct = pctChange(cur.expense, prev.expense);
-  const top = totalsByCategory(scopedEntries, 'expense', thisMonth).slice(0, 3);
+  const top = useMemo(() => (collapsed ? [] : totalsByCategory(scopedEntries, 'expense', thisMonth).slice(0, 3)), [collapsed, scopedEntries, thisMonth]);
+  const categoryMap = useMemo(() => indexById(categories), [categories]);
   const topMax = top[0]?.total || 1;
   const label = 'text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-zinc-400';
 
@@ -185,7 +201,7 @@ export const MonthSummary: React.FC = () => {
                     <div className={label}>Top categories</div>
                     <div className="grid grid-cols-3 gap-2.5 mt-2">
                       {top.map((t) => {
-                        const cat = categories.find((c) => c.id === t.categoryId);
+                        const cat = t.categoryId ? categoryMap.get(t.categoryId) : undefined;
                         const barColor = cat ? categoryStyle(cat).color : '#D4D4D8';
                         const ratio = Math.max(0.14, t.total / topMax);
                         return (

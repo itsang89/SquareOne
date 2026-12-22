@@ -59,11 +59,18 @@ export const Wallet: React.FC = () => {
   const target = Number(actual);
   const reconValid = actual.trim() !== '' && Number.isFinite(target);
   // Balance without this session's own adjustment, so a retried upsert of the same id still lands on the target.
-  const reconBase = useMemo(() => accountBalances(accounts, entries.filter((e) => e.id !== reconId)), [accounts, entries, reconId]);
-  const reconDiff = recon && reconValid ? round2(target - (reconBase.get(recon.id) ?? 0)) : 0;
-  const reconSaved = entries.some((e) => e.id === reconId); // this session's adjustment already landed (e.g. lost response)
+  const reconBase = useMemo(
+    () => (recon ? accountBalances(accounts, entries.filter((e) => e.id !== reconId)) : null),
+    [recon, accounts, entries, reconId]
+  );
+  const reconDiff = recon && reconValid ? round2(target - (reconBase?.get(recon.id) ?? 0)) : 0;
+  const reconSaved = !!recon && entries.some((e) => e.id === reconId); // this session's adjustment already landed (e.g. lost response)
   const reconPending = !!recon && entries.some((e) => e.pending && (e.accountId === recon.id || e.toAccountId === recon.id));
-  const reconFx = recon?.currency === 'HKD' ? 1 : recon ? latestFx(entries.filter((e) => !e.pending), accounts)[recon.currency] : undefined;
+  const nonPendingFx = useMemo(
+    () => (recon && recon.currency !== 'HKD' ? latestFx(entries.filter((e) => !e.pending), accounts) : undefined),
+    [recon, entries, accounts]
+  );
+  const reconFx = recon?.currency === 'HKD' ? 1 : recon ? nonPendingFx?.[recon.currency] : undefined;
   const reconReason = !online ? 'You are offline. Reconcile needs a connection.'
     : reconPending ? 'Wait for pending entries on this account to sync.'
     : !reconFx ? `No ${recon?.currency} rate yet. Log an entry in ${recon?.currency} first.` : !reconValid ? 'Enter the actual balance.' : reconDiff === 0 && !reconSaved ? 'Matches the app balance.' : '';

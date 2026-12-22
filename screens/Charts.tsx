@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { NeoCard } from '../components/NeoCard';
 import { DataLoadErrorBanner } from '../components/DataLoadErrorBanner';
@@ -56,23 +56,37 @@ export const Charts: React.FC = () => {
   };
   const switchTo = (m: boolean) => setPeriod(year, m ? (year === today.getFullYear() ? today.getMonth() : 0) : null);
 
-  const data = useMemo(() => {
-    const now = new Date(); // re-read on every entries refresh, so the "now" point includes just-recorded entries
-    const cats = (k: 'expense' | 'income') => totalsByCategory(k === 'expense' ? scopedEntries : entries, k, range);
+  // Compute only the active tab's dataset instead of recalculating all 4 charts on every switch.
+  const categoryRows = useMemo(() => {
+    if (tab !== 'expense' && tab !== 'income') return [];
+    return totalsByCategory(tab === 'expense' ? scopedEntries : entries, tab, range);
+  }, [tab, scopedEntries, entries, range]);
+
+  const trendData = useMemo(() => {
+    if (tab !== 'trend') return null;
+    const now = new Date();
     const series = month === null ? monthlySeries(scopedEntries, year) : dailySeries(scopedEntries, year, month);
     const elapsed = Math.ceil((Math.min(now.getTime(), range.to.getTime()) - range.from.getTime()) / 86_400_000);
-    // Net worth always reflects total accounts + friends (all entries).
+    return { series, elapsed };
+  }, [tab, scopedEntries, year, month, range]);
+
+  const fx = useMemo(() => (tab === 'networth' ? latestFx(entries, accounts) : undefined), [tab, entries, accounts]);
+
+  const netWorthData = useMemo<{ points: NWPoint[]; ended: boolean }>(() => {
+    if (tab !== 'networth') return { points: [], ended: false };
+    const now = new Date();
     const ends: { at: Date; label: string }[] = [];
     if (month === null) for (let m = 0; m < 12; m++) ends.push({ at: endOf(new Date(year, m + 1, 1)), label: MONTHS[m] });
     else for (let d = 1; d <= new Date(year, month + 1, 0).getDate(); d++) ends.push({ at: endOf(new Date(year, month, d + 1)), label: String(d) });
     const past = ends.filter((e) => e.at.getTime() <= now.getTime());
-    // keep the period containing "now" (its end is in the future) so the latest point shows current value
     const cur = ends.find((e) => e.at.getTime() > now.getTime());
     const pts = cur && range.from.getTime() <= now.getTime() ? [...past, { ...cur, at: now }] : past;
-    const nw = netWorthSeries(accounts, entries, [endOf(range.from), ...pts.map((p) => p.at)], latestFx(entries, accounts));
-    const points: NWPoint[] = nw.map((p, i) => ({ label: i === 0 ? '' : pts[i - 1].label, value: p.value }));
-    return { expense: cats('expense'), income: cats('income'), series, elapsed, points, ended: range.to.getTime() <= now.getTime() };
-  }, [entries, scopedEntries, accounts, year, month, range]);
+    const nw = netWorthSeries(accounts, entries, [endOf(range.from), ...pts.map((p) => p.at)], fx);
+    return {
+      points: nw.map((p, i) => ({ label: i === 0 ? '' : pts[i - 1].label, value: p.value })),
+      ended: range.to.getTime() <= now.getTime(),
+    };
+  }, [tab, accounts, entries, year, month, range, fx]);
 
   const title = month === null ? String(year) : `${MONTHS[month]} ${year}`;
   const arrow = 'w-11 h-11 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm neo-press-sm flex items-center justify-center disabled:opacity-30 disabled:shadow-none text-black dark:text-zinc-100';
@@ -88,19 +102,16 @@ export const Charts: React.FC = () => {
       <div className="flex items-center gap-2">
         <button className={arrow} onClick={() => step(-1)} aria-label="Previous period"><ChevronLeft /></button>
         <div className="flex-1 text-center overflow-hidden" aria-live="polite">
-          <AnimatePresence mode="wait" initial={false} custom={periodDir}>
-            <motion.div
-              key={title}
-              custom={periodDir}
-              variants={getVariants(directionalSlide)}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="font-black text-lg"
-            >
-              {title}
-            </motion.div>
-          </AnimatePresence>
+          <motion.div
+            key={title}
+            custom={periodDir}
+            variants={getVariants(directionalSlide)}
+            initial="initial"
+            animate="animate"
+            className="font-black text-lg"
+          >
+            {title}
+          </motion.div>
         </div>
         <button className={arrow} onClick={() => step(1)} disabled={isCurrent} aria-label="Next period"><ChevronRight /></button>
       </div>
@@ -196,23 +207,20 @@ export const Charts: React.FC = () => {
       {loading && entries.length === 0 ? (
         <NeoCard className="h-56 neo-skeleton" />
       ) : (
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={tab}
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-            transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.18, ease: EASE_OUT_EXPO }}
-          >
-            {tab === 'expense' || tab === 'income' ? (
-              <CategoryBreakdown kind={tab} rows={data[tab]} entries={tab === 'expense' ? scopedEntries : entries} categories={categories} range={range} />
-            ) : tab === 'trend' ? (
-              <TrendChart series={data.series} daily={month !== null} days={data.elapsed} />
-            ) : (
-              <NetWorthChart points={data.points} hasData={accounts.length > 0 || entries.length > 0} closeLabel={data.ended ? `End of ${title}` : 'Now'} table={month === null} />
-            )}
-          </motion.div>
-        </AnimatePresence>
+        <motion.div
+          key={tab}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16, ease: EASE_OUT_EXPO }}
+        >
+          {tab === 'expense' || tab === 'income' ? (
+            <CategoryBreakdown kind={tab} rows={categoryRows} entries={tab === 'expense' ? scopedEntries : entries} categories={categories} range={range} />
+          ) : tab === 'trend' && trendData ? (
+            <TrendChart series={trendData.series} daily={month !== null} days={trendData.elapsed} />
+          ) : (
+            <NetWorthChart points={netWorthData.points} hasData={accounts.length > 0 || entries.length > 0} closeLabel={netWorthData.ended ? `End of ${title}` : 'Now'} table={month === null} />
+          )}
+        </motion.div>
       )}
       </div>
     </div>

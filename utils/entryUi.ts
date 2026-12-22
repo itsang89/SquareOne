@@ -1,5 +1,5 @@
 import type { Account, Category, CategoryKind, Entry, EntryKind, Friend, Trip } from '../types';
-import { exactRate, friendDeltas, localDay, round2, sharesTotal } from './calculations';
+import { exactRate, friendDeltas, localDay, onTimezoneChange, round2, sharesTotal } from './calculations';
 import { formatCurrency } from './formatters';
 
 export const KIND_LABEL: Record<EntryKind, string> = {
@@ -41,13 +41,38 @@ export function latestFx(entries: Entry[], accounts: Account[] = []): Record<str
     if (!(e.currency in fx) && (e.currency === 'HKD' || e.fxRate !== 1)) fx[e.currency] = e.fxRate;
   };
   for (const e of entries) if (!e.subscriptionId) book(e);
-  const currencyOf = new Map(accounts.map((a) => [a.id, a.currency]));
-  for (const e of entries) {
-    for (const [id, amount] of [[e.accountId, e.accountAmount], [e.toAccountId, e.toAmount]] as const) {
-      const c = id ? currencyOf.get(id) : undefined;
-      if (!c || c === 'HKD' || c === e.currency || !amount || c in fx) continue;
-      const rate = exactRate(e.amount, e.fxRate, amount);
-      if (rate > 0) fx[c] = rate;
+  if (accounts.length > 0) {
+    const missing = new Set<string>();
+    const currencyOf = new Map<string, string>();
+    for (const a of accounts) {
+      currencyOf.set(a.id, a.currency);
+      if (a.currency !== 'HKD' && !(a.currency in fx)) missing.add(a.currency);
+    }
+    if (missing.size > 0) {
+      for (const e of entries) {
+        if (e.accountId && e.accountAmount) {
+          const c = currencyOf.get(e.accountId);
+          if (c && c !== e.currency && missing.has(c)) {
+            const rate = exactRate(e.amount, e.fxRate, e.accountAmount);
+            if (rate > 0) {
+              fx[c] = rate;
+              missing.delete(c);
+              if (missing.size === 0) break;
+            }
+          }
+        }
+        if (e.toAccountId && e.toAmount) {
+          const c = currencyOf.get(e.toAccountId);
+          if (c && c !== e.currency && missing.has(c)) {
+            const rate = exactRate(e.amount, e.fxRate, e.toAmount);
+            if (rate > 0) {
+              fx[c] = rate;
+              missing.delete(c);
+              if (missing.size === 0) break;
+            }
+          }
+        }
+      }
     }
   }
   // Last resort: a posted subscription carries the rate saved on its rule, which may be old.
@@ -73,13 +98,39 @@ export function dayToIso(day: string, original?: string): string {
   return day === localDay(base) ? base : new Date(`${day}T12:00:00`).toISOString();
 }
 
+let dayLabelFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+const dayLabelCache = new Map<string, string>();
+onTimezoneChange(() => {
+  dayLabelCache.clear();
+  dayLabelFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+});
+
 export const dayLabel = (day: string): string => {
-  const d = new Date(`${day}T12:00:00`);
-  const today = localDay(new Date().toISOString());
+  const now = Date.now();
+  const today = localDay(new Date(now).toISOString());
   if (day === today) return 'Today';
-  if (day === localDay(new Date(Date.now() - 864e5).toISOString())) return 'Yesterday';
-  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  if (day === localDay(new Date(now - 864e5).toISOString())) return 'Yesterday';
+  let label = dayLabelCache.get(day);
+  if (label === undefined) {
+    const d = new Date(`${day}T12:00:00`);
+    label = Number.isFinite(d.getTime()) ? dayLabelFmt.format(d) : day;
+    if (dayLabelCache.size >= 2000) dayLabelCache.clear();
+    dayLabelCache.set(day, label);
+  }
+  return label;
 };
+
+/** O(1) id lookup map cached per array identity via WeakMap. */
+const idMapCache = new WeakMap<readonly { id: string }[], Map<string, { id: string }>>();
+export function indexById<T extends { id: string }>(list: readonly T[]): Map<string, T> {
+  let map = idMapCache.get(list) as Map<string, T> | undefined;
+  if (!map) {
+    map = new Map();
+    for (const item of list) map.set(item.id, item);
+    idMapCache.set(list, map);
+  }
+  return map;
+}
 
 export interface Lookups {
   categories: Category[];
@@ -104,14 +155,17 @@ export interface EntryView {
 
 /** How one entry reads in a list. `forFriend` shows it from that friend's side (what they owe / repaid). */
 export function entryView(e: Entry, { categories, accounts, friends, trips = [] }: Lookups, forFriend?: string): EntryView {
-  const cat = categories.find((c) => c.id === e.categoryId);
-  const trip = e.tripId ? trips.find((t) => t.id === e.tripId) : undefined;
-  const acctObj = (id?: string) => accounts.find((a) => a.id === id);
-  const acc = (id?: string) => acctObj(id)?.name;
-  const fname = (id?: string) => friends.find((f) => f.id === id)?.name ?? 'Friend';
+  const catMap = indexById(categories);
+  const accMap = indexById(accounts);
+  const friendMap = indexById(friends);
+  const tripMap = trips.length > 0 ? indexById(trips) : undefined;
+  const cat = e.categoryId ? catMap.get(e.categoryId) : undefined;
+  const trip = e.tripId && tripMap ? tripMap.get(e.tripId) : undefined;
+  const fromAcct = e.accountId ? accMap.get(e.accountId) : undefined;
+  const toAcct = e.toAccountId ? accMap.get(e.toAccountId) : undefined;
+  const acc = (id?: string) => (id ? accMap.get(id)?.name : undefined);
+  const fname = (id?: string) => (id ? friendMap.get(id)?.name : undefined) ?? 'Friend';
   const base = { currency: e.currency, cat, trip, kind: e.kind };
-  const fromAcct = acctObj(e.accountId);
-  const toAcct = acctObj(e.toAccountId);
   const billedSecondary = e.accountAmount && fromAcct && fromAcct.currency !== e.currency
     ? formatCurrency(e.accountAmount, fromAcct.currency)
     : undefined;

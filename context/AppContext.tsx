@@ -2,9 +2,11 @@ import React, { createContext, useContext, useState, useEffect, useLayoutEffect,
 import type {
   Account, Category, Entry, EntryInput, Friend, Subscription, SubscriptionInput, Trip, TripInput,
 } from '../types';
-import { friendBalancesMap, getLastActivity } from '../utils/calculations';
+import { formatLastActivity, friendBalancesMap, friendLastActivityMsMap, refreshTimezoneCaches } from '../utils/calculations';
+import { ALL_TABLES, TableSyncTracker, upsertByIdSorted, upsertEntrySorted, type DataTable, type FetchToken } from '../utils/collectionSync';
+import { indexById } from '../utils/entryUi';
 import { supabase } from '../utils/supabase';
-import { isNetworkError, loadCache, loadOutbox, mergePending, saveCache, saveOutbox } from '../utils/offline';
+import { isNetworkError, loadCache, loadOutbox, mergePending, saveCacheIdle, saveOutbox } from '../utils/offline';
 import { loadActiveTripId, saveActiveTripId } from '../utils/trips';
 import { buildDemoSeed, IS_DEMO_MODE } from '../utils/demoSeed';
 import { useToast } from '../components/ToastContext';
@@ -154,7 +156,21 @@ interface Snapshot { friendRows: FriendRow[]; accounts: Account[]; categories: C
 const OFFLINE_ERROR = new Error("You're offline. This needs a connection.");
 const STORAGE_ERROR = new Error('Could not save on this device (storage full). Try again when online.');
 
-const REALTIME_TABLES = ['friends', 'accounts', 'categories', 'trips', 'entries', 'entry_shares', 'subscriptions'];
+const REALTIME_TABLES = ['friends', 'accounts', 'categories', 'trips', 'entries', 'entry_shares', 'subscriptions'] as const;
+const VISIBILITY_REFRESH_COOLDOWN_MS = 15_000;
+
+const ACCOUNT_COLS = 'id, name, currency, archived, sort';
+const CATEGORY_COLS = 'id, name, kind, icon, color, archived, sort';
+const TRIP_COLS = 'id, name, icon, start_date, end_date, default_currency, budget_hkd, archived';
+const SUBSCRIPTION_COLS = 'id, kind, title, amount, currency, fx_rate, category_id, account_id, cadence, next_date, active';
+const FRIEND_COLS = 'id, user_id, name, avatar';
+const ENTRY_COLS = 'id, kind, occurred_at, title, note, amount, currency, fx_rate, account_amount, to_amount, account_id, to_account_id, category_id, friend_id, trip_id, subscription_id, request_id, entry_shares(friend_id, amount)';
+
+const compareBySortThenId = <T extends { id: string; sort: number }>(a: T, b: T) =>
+  a.sort - b.sort || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+const compareSubByNextDate = (a: Subscription, b: Subscription) =>
+  (a.nextDate < b.nextDate ? -1 : a.nextDate > b.nextDate ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const authContext = useContext(AuthContext);
@@ -198,153 +214,263 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const userId = user?.id;
   const activeUserId = useRef(userId);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   useLayoutEffect(() => {
     activeUserId.current = userId;
     clearActions();
   }, [userId, clearActions]);
+  const isCurrentUser = useCallback((uid: string) => mountedRef.current && activeUserId.current === uid, []);
   const flushingRef = useRef(false);
   /** The queued entry being sent right now, so a delete can wait for it. */
   const sendingRef = useRef<{ id: string; done: Promise<unknown> } | null>(null);
   const [rejectedCount, setRejectedCount] = useState(0);
   /** Tracks which user ID has already had its first data load, so background refreshes don't show skeletons. */
   const loadedUserIdRef = useRef<string | null>(null);
-  /** Shared debounce timer for all Realtime subscription callbacks. */
+  /** Per-table fetch/mutation generations and error/readiness tracking. */
+  const syncTrackerRef = useRef<TableSyncTracker>(new TableSyncTracker());
+  const [cacheReady, setCacheReady] = useState(false);
+  /** Shared debounce timer & dirty table set for Realtime and stale-read retries. */
   const realtimeRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dirtyTablesRef = useRef<Set<DataTable>>(new Set());
+  const realtimeDisconnectedRef = useRef(false);
+  const realtimeJoinedOnceRef = useRef(false);
+  const lastFullLoadAtRef = useRef<number>(0);
 
-  const loadData = useCallback(async (): Promise<Entry[] | null> => {
+  const scheduleTablesReload = useRef<(tables: readonly DataTable[], delayMs?: number) => void>(() => {});
+
+  const loadTables = useCallback(async (tables: readonly DataTable[]): Promise<Entry[] | null> => {
     if (IS_DEMO_MODE) {
       setLoading(false);
       return null;
     }
-    if (!user) {
+    if (!userId) {
       setFriendRows([]); setAccounts([]); setCategories([]); setTrips([]); setEntries([]); setSubscriptions([]); setOutbox([]);
       setLoading(false);
       loadedUserIdRef.current = null;
+      syncTrackerRef.current = new TableSyncTracker();
+      setCacheReady(false);
       return null;
     }
 
+    const uid = userId;
+    const want = new Set(tables);
+    const isFull = want.size === ALL_TABLES.length;
+
     // Only show the loading skeleton on the first fetch for this user identity.
-    const isFirstLoad = loadedUserIdRef.current !== user.id;
-    loadedUserIdRef.current = user.id;
+    const isFirstLoad = loadedUserIdRef.current !== uid;
+    loadedUserIdRef.current = uid;
     if (isFirstLoad) {
+      syncTrackerRef.current = new TableSyncTracker();
+      setCacheReady(false);
       // Show the last good snapshot straight away; the fetch below refreshes it.
       // Always replace: never leave the previous user's rows on screen.
-      const cached = loadCache<Snapshot>(user.id);
+      const cached = loadCache<Snapshot>(uid);
       setFriendRows(cached?.friendRows ?? []); setAccounts(cached?.accounts ?? []); setCategories(cached?.categories ?? []);
       setTrips(cached?.trips ?? []); setEntries(cached?.entries ?? []); setSubscriptions(cached?.subscriptions ?? []);
-      setOutbox(loadOutbox(user.id));
+      setOutbox(loadOutbox(uid));
       setLoading(!cached);
     }
     if (!navigator.onLine) { setLoading(false); return null; }
+
+    const tracker = syncTrackerRef.current;
+    const tokens = {} as Record<DataTable, FetchToken | undefined>;
+    for (const t of want) tokens[t] = tracker.beginFetch(t);
+
     try {
-      const uid = user.id;
+      const noop = Promise.resolve(null);
       const [friendsRes, accountsRes, categoriesRes, tripsRes, entriesRes, subsRes] = await Promise.all([
-        fetchAll<FriendRow>((a, b) => supabase.from('friends').select('*').eq('user_id', uid)
-          .order('created_at', { ascending: false }).order('id').range(a, b)),
-        fetchAll((a, b) => supabase.from('accounts').select('*').eq('user_id', uid)
-          .order('sort').order('created_at').order('id').range(a, b)),
-        fetchAll((a, b) => supabase.from('categories').select('*').eq('user_id', uid)
-          .order('sort').order('created_at').order('id').range(a, b)),
-        fetchAll((a, b) => supabase.from('trips').select('*').eq('user_id', uid)
-          .order('created_at', { ascending: false }).order('id').range(a, b)),
-        fetchAll((a, b) => supabase.from('entries').select('*, entry_shares(friend_id, amount)').eq('user_id', uid)
-          .order('occurred_at', { ascending: false }).order('id').range(a, b)),
-        fetchAll((a, b) => supabase.from('subscriptions').select('*').eq('user_id', uid)
-          .order('next_date').order('id').range(a, b)),
+        want.has('friends')
+          ? fetchAll<FriendRow>((a, b) => supabase.from('friends').select(FRIEND_COLS).eq('user_id', uid)
+              .order('created_at', { ascending: false }).order('id').range(a, b))
+          : noop,
+        want.has('accounts')
+          ? fetchAll((a, b) => supabase.from('accounts').select(ACCOUNT_COLS).eq('user_id', uid)
+              .order('sort').order('created_at').order('id').range(a, b))
+          : noop,
+        want.has('categories')
+          ? fetchAll((a, b) => supabase.from('categories').select(CATEGORY_COLS).eq('user_id', uid)
+              .order('sort').order('created_at').order('id').range(a, b))
+          : noop,
+        want.has('trips')
+          ? fetchAll((a, b) => supabase.from('trips').select(TRIP_COLS).eq('user_id', uid)
+              .order('created_at', { ascending: false }).order('id').range(a, b))
+          : noop,
+        want.has('entries')
+          ? fetchAll((a, b) => supabase.from('entries').select(ENTRY_COLS).eq('user_id', uid)
+              .order('occurred_at', { ascending: false }).order('id').range(a, b))
+          : noop,
+        want.has('subscriptions')
+          ? fetchAll((a, b) => supabase.from('subscriptions').select(SUBSCRIPTION_COLS).eq('user_id', uid)
+              .order('next_date').order('id').range(a, b))
+          : noop,
       ]);
 
-      if (loadedUserIdRef.current !== uid) return null; // user changed mid-fetch: drop stale results
-      // Tolerate missing `trips` table if frontend deploys ahead of SQL migration.
-      const tripsMissing = tripsRes.error?.message?.includes('trips');
-      const failures = [friendsRes, accountsRes, categoriesRes, tripsMissing ? { error: null } : tripsRes, entriesRes, subsRes]
-        .map((r) => r.error?.message).filter(Boolean);
-      failures.forEach((m) => console.warn('Error loading data:', m));
-      // Surface a recoverable error; successful results below are still applied.
-      setError(failures.length ? new Error(failures.join('; ')) : null);
+      // Drop stale results if user signed out, switched accounts, or provider unmounted mid-fetch.
+      if (!isCurrentUser(uid) || syncTrackerRef.current !== tracker) return null;
 
-      // Never overwrite a good snapshot with [] when only one query failed.
-      if (!friendsRes.error) setFriendRows(friendsRes.data);
-      if (!accountsRes.error) setAccounts(accountsRes.data.map(toAccount));
-      if (!categoriesRes.error) setCategories(categoriesRes.data.map(toCategory));
-      if (!tripsRes.error) setTrips(tripsRes.data.map(toTrip));
-      const loaded = entriesRes.error ? null : entriesRes.data.map(toEntry);
-      if (loaded) setEntries(loaded);
-      if (!subsRes.error) setSubscriptions(subsRes.data.map(toSubscription));
-      if (!failures.length) {
-        saveCache(uid, {
-          friendRows: friendsRes.data, accounts: accountsRes.data.map(toAccount), categories: categoriesRes.data.map(toCategory),
-          trips: tripsRes.error ? [] : tripsRes.data.map(toTrip),
-          entries: entriesRes.data.map(toEntry), subscriptions: subsRes.data.map(toSubscription),
-        } satisfies Snapshot);
-      }
-      return loaded;
+      const staleMutated: DataTable[] = [];
+      let loadedEntries: Entry[] | null = null;
+
+      const applyTable = <R,>(
+        table: DataTable,
+        res: { data: R[]; error: { message: string } | null } | null,
+        commit: (rows: R[]) => void,
+        tolerateError?: (msg: string) => boolean
+      ) => {
+        if (!res || !tokens[table]) return;
+        const decision = tracker.canCommitFetch(table, tokens[table]!);
+        if (decision === 'stale_fetch') return;
+        if (decision === 'stale_mutation') {
+          // A local write landed while this read was in flight: don't overwrite the write; re-read soon.
+          staleMutated.push(table);
+          return;
+        }
+        if (res.error) {
+          if (tolerateError?.(res.error.message)) {
+            tracker.recordSuccess(table);
+            return;
+          }
+          console.warn('Error loading data:', res.error.message);
+          tracker.recordError(table, res.error.message);
+          return;
+        }
+        tracker.recordSuccess(table);
+        commit(res.data);
+      };
+
+      applyTable('friends', friendsRes, (rows) => setFriendRows(rows));
+      applyTable('accounts', accountsRes, (rows) => setAccounts(rows.map(toAccount)));
+      applyTable('categories', categoriesRes, (rows) => setCategories(rows.map(toCategory)));
+      applyTable('trips', tripsRes, (rows) => setTrips(rows.map(toTrip)), (msg) => msg.includes('trips'));
+      applyTable('entries', entriesRes, (rows) => {
+        loadedEntries = rows.map(toEntry);
+        setEntries(loadedEntries);
+      });
+      applyTable('subscriptions', subsRes, (rows) => setSubscriptions(rows.map(toSubscription)));
+
+      setError(tracker.getCombinedError());
+      const ready = tracker.isCacheReady();
+      setCacheReady(ready);
+      // Only start the visibility cooldown once Realtime is actually subscribed,
+      // so a quick foreground switch before/during startup join isn't skipped.
+      if (isFull && ready && realtimeJoinedOnceRef.current) lastFullLoadAtRef.current = Date.now();
+      if (staleMutated.length > 0) scheduleTablesReload.current(staleMutated, 250);
+      return loadedEntries;
     } catch (err: unknown) {
+      if (!isCurrentUser(uid)) return null;
       console.error('Unexpected error loading data:', err);
       if (!isNetworkError(err)) setError(toError(err, 'Failed to load data'));
       return null;
     } finally {
-      setLoading(false);
+      if (isCurrentUser(uid)) setLoading(false);
     }
-  }, [user]);
+  }, [userId, isCurrentUser]);
+
+  const loadData = useCallback(() => loadTables(ALL_TABLES), [loadTables]);
+
+  useEffect(() => {
+    scheduleTablesReload.current = (tables, delayMs = 400) => {
+      for (const t of tables) dirtyTablesRef.current.add(t);
+      if (realtimeRefreshTimer.current) clearTimeout(realtimeRefreshTimer.current);
+      realtimeRefreshTimer.current = setTimeout(() => {
+        realtimeRefreshTimer.current = null;
+        const batch = [...dirtyTablesRef.current];
+        dirtyTablesRef.current.clear();
+        if (batch.length) void loadTables(batch);
+      }, delayMs);
+    };
+  }, [loadTables]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  // Realtime: every table feeds one debounced refresh.
+  // Persist snapshot off the active frame only when all tables loaded cleanly for the current user.
   useEffect(() => {
-    if (!user || IS_DEMO_MODE) return;
-    const schedule = () => {
-      if (realtimeRefreshTimer.current) clearTimeout(realtimeRefreshTimer.current);
-      realtimeRefreshTimer.current = setTimeout(() => void loadData(), 400);
-    };
-    const channels = REALTIME_TABLES.map((table) =>
-      supabase
-        .channel(`${table}-changes`)
-        .on('postgres_changes', { event: '*', schema: 'public', table, filter: `user_id=eq.${user.id}` }, schedule)
-        .subscribe()
-    );
+    if (IS_DEMO_MODE || !userId || !cacheReady || error || activeUserId.current !== userId) return;
+    saveCacheIdle(userId, {
+      friendRows, accounts, categories, trips, entries, subscriptions,
+    } satisfies Snapshot);
+  }, [userId, cacheReady, error, friendRows, accounts, categories, trips, entries, subscriptions]);
+
+  // Realtime: single multiplexed channel; table-scoped debounced refreshes + initial-join/reconnect reconciliation.
+  useEffect(() => {
+    if (!userId || IS_DEMO_MODE) return;
+    const dirty = dirtyTablesRef.current;
+    realtimeJoinedOnceRef.current = false;
+    realtimeDisconnectedRef.current = false;
+    const channel = supabase.channel(`user-${userId}-changes`);
+    for (const table of REALTIME_TABLES) {
+      const target: DataTable = table === 'entry_shares' ? 'entries' : table;
+      const onChange = () => scheduleTablesReload.current([target], 450);
+      // Filter INSERT/UPDATE by user_id; leave DELETE unfiltered because default Postgres replica identity omits user_id on deletes.
+      channel
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table, filter: `user_id=eq.${userId}` }, onChange)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table, filter: `user_id=eq.${userId}` }, onChange)
+        .on('postgres_changes', { event: 'DELETE', schema: 'public', table }, onChange);
+    }
+    channel.subscribe((status) => {
+      if (!isCurrentUser(userId)) return;
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        realtimeDisconnectedRef.current = true;
+      } else if (status === 'SUBSCRIBED') {
+        const reconnected = realtimeDisconnectedRef.current;
+        realtimeJoinedOnceRef.current = true;
+        realtimeDisconnectedRef.current = false;
+        // Reconcile after reconnects without duplicating the initial startup load.
+        if (reconnected) void loadData();
+      }
+    });
     return () => {
       if (realtimeRefreshTimer.current) {
         clearTimeout(realtimeRefreshTimer.current);
         realtimeRefreshTimer.current = null;
       }
-      channels.forEach((c) => supabase.removeChannel(c));
+      dirty.clear();
+      realtimeJoinedOnceRef.current = false;
+      realtimeDisconnectedRef.current = false;
+      supabase.removeChannel(channel);
     };
-  }, [user, loadData]);
+  }, [userId, loadData, isCurrentUser]);
 
   const allEntries = useMemo(() => mergePending(entries, outbox), [entries, outbox]);
 
   const friends = useMemo<Friend[]>(() => {
     const balances = friendBalancesMap(allEntries);
+    const now = new Date();
+    const lastMs = friendLastActivityMsMap(allEntries, now);
     return friendRows.map((f) => {
       const balance = balances.get(f.id) ?? 0;
       return {
         id: f.id, user_id: f.user_id, name: f.name, avatar: f.avatar || '', balance,
-        lastActivity: getLastActivity(f.id, allEntries),
+        lastActivity: formatLastActivity(lastMs.get(f.id), now),
         status: Math.abs(balance) < 0.01 ? 'settled' : 'active',
       };
     });
   }, [friendRows, allEntries]);
 
-  /** Run a write for the signed-in user, then reload. Never throws. */
+  /** Run a write for the signed-in user without triggering a blocking 6-table reload. Never throws. */
   const write = useCallback(
     async <T extends object = object>(label: string, fn: (uid: string) => Promise<T | void>): Promise<Result & T> => {
-      if (!user) return { success: false, error: new Error('User not authenticated') } as Result & T;
+      if (!userId) return { success: false, error: new Error('User not authenticated') } as Result & T;
       if (!navigator.onLine) return { success: false, error: OFFLINE_ERROR } as Result & T;
+      const uid = userId;
       setIsProcessing(true);
       try {
-        const extra = await fn(user.id);
-        await loadData();
+        const extra = await fn(uid);
         return { success: true, ...(extra ?? {}) } as Result & T;
       } catch (err: unknown) {
         console.error(`Error ${label}:`, err);
         return { success: false, error: toError(err, `Failed ${label}`) } as Result & T;
       } finally {
-        setIsProcessing(false);
+        if (isCurrentUser(uid)) setIsProcessing(false);
       }
     },
-    [user, loadData]
+    [userId, isCurrentUser]
   );
 
   const ok = ({ error }: { error: { message: string } | null }) => {
@@ -352,6 +478,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // ---- Entries ----
+  const getVerifiedAccessToken = useCallback(async (uid: string): Promise<string> => {
+    const { data: { session }, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    if (!session?.access_token || session.user.id !== uid || !isCurrentUser(uid)) {
+      throw new Error('Session changed; please sign in again');
+    }
+    return session.access_token;
+  }, [isCurrentUser]);
+
   const saveEntry = useCallback(
     async (input: EntryInput, accessToken?: string): Promise<string> => {
       const request = supabase.rpc('save_entry', {
@@ -366,14 +501,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
+  /** Fence in-flight pre-write reads and capture write order before awaiting a DB mutation. */
+  const startMutation = useCallback((table: DataTable) => ({
+    mutSeq: syncTrackerRef.current.beginMutation(table),
+    commitGen: syncTrackerRef.current.getCommitGen(table),
+  }), []);
+
+  /** Apply a confirmed write locally unless a newer write on `table` already started; reconcile on overlap. */
+  const commitLocalWrite = useCallback(
+    (uid: string, table: DataTable, token: { mutSeq: number; commitGen: number }, patch: () => void, alwaysReconcile = false) => {
+      if (!isCurrentUser(uid)) return;
+      const tracker = syncTrackerRef.current;
+      tracker.completeMutation(table);
+      const latest = tracker.isLatestMutation(table, token.mutSeq);
+      if (latest) {
+        patch();
+      }
+      if (!latest || tracker.getCommitGen(table) !== token.commitGen || alwaysReconcile) {
+        scheduleTablesReload.current([table], 300);
+      }
+    },
+    [isCurrentUser]
+  );
+
   /** Queue a new entry locally; it syncs when the connection is back. False if it couldn't be stored. */
   const queueEntry = useCallback((entry: Entry): boolean => {
-    if (!user) return false;
-    const next = [...loadOutbox(user.id).filter((e) => e.id !== entry.id), entry];
-    if (!saveOutbox(user.id, next)) return false;
+    if (!userId || !isCurrentUser(userId)) return false;
+    const next = [...loadOutbox(userId).filter((e) => e.id !== entry.id), entry];
+    if (!saveOutbox(userId, next)) return false;
     setOutbox(next);
     return true;
-  }, [user]);
+  }, [userId, isCurrentUser]);
 
 
   const addEntry = useCallback<AppContextType['addEntry']>(async (input, opts) => {
@@ -383,93 +541,161 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...input, id: input.id ?? crypto.randomUUID(),
     };
     if (IS_DEMO_MODE) {
-      setEntries((prev) => [entry, ...prev.filter((x) => x.id !== entry.id)].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
+      setEntries((prev) => upsertEntrySorted(prev, entry));
       return { success: true, id: entry.id };
     }
-    const r = await write('adding entry', async () => ({ id: await saveEntry(entry) }));
-    if (r.success || opts?.onlineOnly || !user || !(r.error === OFFLINE_ERROR || isNetworkError(r.error))) return r;
+    if (!navigator.onLine && !opts?.onlineOnly && userId) {
+      if (!queueEntry(entry)) return { success: false, error: STORAGE_ERROR };
+      return { success: true, id: entry.id, queued: true };
+    }
+    const r = await write('adding entry', async (uid) => {
+      const mut = startMutation('entries');
+      const token = await getVerifiedAccessToken(uid);
+      const savedId = await saveEntry(entry, token);
+      const committed = savedId === entry.id ? entry : { ...entry, id: savedId };
+      // Immediate UI patch + coalesced background canonical reconcile.
+      commitLocalWrite(uid, 'entries', mut, () => {
+        setEntries((prev) => upsertEntrySorted(prev, committed));
+      }, true);
+      return { id: committed.id };
+    });
+    if (r.success || opts?.onlineOnly || !userId || !isCurrentUser(userId) || !(r.error === OFFLINE_ERROR || isNetworkError(r.error))) return r;
     if (!queueEntry(entry)) return { success: false, error: STORAGE_ERROR };
     return { success: true, id: entry.id, queued: true };
-  }, [write, saveEntry, queueEntry, user]);
+  }, [write, saveEntry, getVerifiedAccessToken, startMutation, commitLocalWrite, queueEntry, userId, isCurrentUser]);
 
-  // A still-queued entry is edited or deleted in the queue; anything else goes to the server.
-  const isQueued = useCallback((id: string) => !!user && loadOutbox(user.id).some((e) => e.id === id), [user]);
+  // Always check authoritative localStorage outbox (another tab or sync may have already flushed it).
+  const isQueued = useCallback((id: string) => !!userId && loadOutbox(userId).some((e) => e.id === id), [userId]);
   const updateEntry = useCallback(async (entry: Entry): Promise<Result> => {
     if (IS_DEMO_MODE) {
-      setEntries((prev) => prev.map((x) => (x.id === entry.id ? entry : x)).sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
+      setEntries((prev) => upsertEntrySorted(prev, entry));
       return { success: true };
     }
     if (isQueued(entry.id)) {
       return queueEntry({ ...entry, pending: undefined }) ? { success: true } : { success: false, error: STORAGE_ERROR };
     }
-    return write('updating entry', async () => { await saveEntry(entry); });
-  }, [write, saveEntry, isQueued, queueEntry]);
+    return write('updating entry', async (uid) => {
+      const mut = startMutation('entries');
+      const token = await getVerifiedAccessToken(uid);
+      await saveEntry(entry, token);
+      commitLocalWrite(uid, 'entries', mut, () => {
+        setEntries((prev) => upsertEntrySorted(prev, entry));
+      }, true);
+    });
+  }, [write, saveEntry, getVerifiedAccessToken, startMutation, commitLocalWrite, isQueued, queueEntry]);
   const deleteEntry = useCallback<AppContextType['deleteEntry']>(async (id) => {
     if (IS_DEMO_MODE) {
       setEntries((prev) => prev.filter((x) => x.id !== id));
       return { success: true, undoable: true };
     }
-    if (user && isQueued(id)) {
-      const queued = loadOutbox(user.id).find((e) => e.id === id)!;
-      const next = loadOutbox(user.id).filter((e) => e.id !== id);
-      if (!saveOutbox(user.id, next)) return { success: false, error: STORAGE_ERROR };
-      setOutbox(next);
-      if (!navigator.onLine) return { success: true };
-      // A sync may have sent it, or be sending it now: let that finish, then delete the server copy (no-op if none).
-      const sending = sendingRef.current?.id === id ? sendingRef.current.done : null;
-      await sending;
-      const { error } = await supabase.from('entries').delete().eq('id', id).eq('user_id', user.id);
-      if (error) {
-        queueEntry(queued); // keep it visible so it can be deleted again
-        return { success: false, error: toError(error, 'Failed deleting entry') };
+    if (userId && isQueued(id)) {
+      const uid = userId;
+      const currentOutbox = loadOutbox(uid);
+      const queued = currentOutbox.find((e) => e.id === id);
+      if (queued) {
+        const next = currentOutbox.filter((e) => e.id !== id);
+        if (!saveOutbox(uid, next)) return { success: false, error: STORAGE_ERROR };
+        setOutbox(next);
+        if (!navigator.onLine) return { success: true };
+        // A sync may have sent it, or be sending it now: let that finish, then delete the server copy (no-op if none).
+        const sending = sendingRef.current?.id === id ? sendingRef.current.done : null;
+        await sending;
+        const mut = startMutation('entries');
+        try {
+          const token = await getVerifiedAccessToken(uid);
+          const { error } = await supabase.from('entries').delete().eq('id', id).eq('user_id', uid)
+            .setHeader('Authorization', `Bearer ${token}`);
+          if (error) throw error;
+        } catch (err) {
+          // Restore queued copy for `uid` so deletion intent is never silently lost on network error or account switch.
+          const restored = [...loadOutbox(uid).filter((e) => e.id !== queued.id), queued];
+          saveOutbox(uid, restored);
+          if (isCurrentUser(uid)) setOutbox(restored);
+          return { success: false, error: toError(err, 'Failed deleting entry') };
+        }
+        commitLocalWrite(uid, 'entries', mut, () => {
+          setEntries((prev) => prev.filter((x) => x.id !== id));
+        }, true);
+        return { success: true };
       }
-      if (sending) await loadData();
-      return { success: true };
     }
     const result = await write('deleting entry', async (uid) => {
-      ok(await supabase.from('entries').delete().eq('id', id).eq('user_id', uid));
+      const mut = startMutation('entries');
+      const token = await getVerifiedAccessToken(uid);
+      ok(await supabase.from('entries').delete().eq('id', id).eq('user_id', uid)
+        .setHeader('Authorization', `Bearer ${token}`));
+      commitLocalWrite(uid, 'entries', mut, () => {
+        setEntries((prev) => prev.filter((x) => x.id !== id));
+      });
     });
-    return { ...result, undoable: result.success && activeUserId.current === user?.id };
-  }, [write, isQueued, queueEntry, loadData, user]);
+    return { ...result, undoable: result.success && activeUserId.current === userId };
+  }, [write, isQueued, userId, isCurrentUser, getVerifiedAccessToken, startMutation, commitLocalWrite]);
 
   const restoreEntry = useCallback<AppContextType['restoreEntry']>((entry, ownerId) => {
     if (IS_DEMO_MODE) {
-      setEntries((prev) => [entry, ...prev.filter((x) => x.id !== entry.id)].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)));
+      setEntries((prev) => upsertEntrySorted(prev, entry));
       return Promise.resolve({ success: true });
     }
     const wrongUser = new Error('Sign in as the user who deleted this entry');
     if (activeUserId.current !== ownerId) return Promise.resolve({ success: false, error: wrongUser });
-    return write('restoring entry', async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user.id !== ownerId || activeUserId.current !== ownerId) throw wrongUser;
+    return write('restoring entry', async (uid) => {
+      const mut = startMutation('entries');
+      const { data: { session }, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      if (session?.user.id !== ownerId || !isCurrentUser(uid) || activeUserId.current !== ownerId) throw wrongUser;
       // Pin the verified session for this request even if auth changes before fetch.
       await saveEntry(entry, session.access_token);
+      commitLocalWrite(uid, 'entries', mut, () => {
+        setEntries((prev) => upsertEntrySorted(prev, entry));
+      }, true);
     });
-  }, [write, saveEntry]);
+  }, [write, saveEntry, isCurrentUser, startMutation, commitLocalWrite]);
 
   /** Send queued entries. Stops at the first network failure; a server rejection stays queued for the next try. */
   const flushOutbox = useCallback(async () => {
-    if (!user || !navigator.onLine || flushingRef.current) return;
-    const queued = loadOutbox(user.id);
+    if (!userId || !navigator.onLine || flushingRef.current) return;
+    const uid = userId;
+    const queued = loadOutbox(uid);
     if (!queued.length) return;
     flushingRef.current = true;
-    const uid = user.id;
     let sent = 0;
     let rejected = 0;
     try {
       for (const { id } of queued) {
+        if (!isCurrentUser(uid)) break;
         // Re-read: it may have been deleted or edited since this sync started.
         const e = loadOutbox(uid).find((x) => x.id === id);
         if (!e) continue;
-        // save_entry owns rows by auth.uid(): never replay one user's queue under another session.
-        if ((await supabase.auth.getSession()).data.session?.user.id !== uid) break;
+        // Register in-flight BEFORE awaiting getSession so a concurrent delete always waits for this replay.
+        let finishSending!: () => void;
+        const done = new Promise<void>((resolve) => { finishSending = resolve; });
+        sendingRef.current = { id, done };
         try {
-          const sending = saveEntry(e);
-          sendingRef.current = { id, done: sending.catch(() => undefined) };
-          await sending;
-          // Drop it only if unchanged since we sent it; an edit made meanwhile stays queued and syncs next round.
-          const sentJson = JSON.stringify(e);
-          saveOutbox(uid, loadOutbox(uid).filter((x) => x.id !== e.id || JSON.stringify(x) !== sentJson));
+          const { data: { session }, error: sessErr } = await supabase.auth.getSession();
+          if (sessErr) throw sessErr;
+          // save_entry owns rows by auth.uid(): never replay one user's queue under another session.
+          if (!session?.access_token || session.user.id !== uid || !isCurrentUser(uid)) break;
+          // Re-check outbox after getSession in case the user deleted it while session resolved.
+          const latest = loadOutbox(uid).find((x) => x.id === id);
+          if (!latest) continue;
+          const mut = startMutation('entries');
+          const savedId = await saveEntry(latest, session.access_token);
+          const committed: Entry = { ...latest, id: savedId, pending: undefined };
+          const sentJson = JSON.stringify(latest);
+          const currentOutbox = loadOutbox(uid);
+          const unchanged = currentOutbox.some((x) => x.id === latest.id && JSON.stringify(x) === sentJson);
+          syncTrackerRef.current.completeMutation('entries');
+          if (unchanged) {
+            // Install the uploaded entry locally BEFORE dropping the outbox copy so a failed follow-up refresh never hides it.
+            if (isCurrentUser(uid)) {
+              setEntries((prev) => upsertEntrySorted(prev, committed));
+            }
+            saveOutbox(uid, currentOutbox.filter((x) => x.id !== latest.id || JSON.stringify(x) !== sentJson));
+          }
+          if (!syncTrackerRef.current.isLatestMutation('entries', mut.mutSeq) ||
+              syncTrackerRef.current.getCommitGen('entries') !== mut.commitGen) {
+            scheduleTablesReload.current(['entries'], 300);
+          }
           sent++;
         } catch (err) {
           if (isNetworkError(err)) break;
@@ -478,24 +704,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           rejected++;
         } finally {
           sendingRef.current = null;
+          finishSending();
         }
       }
-      // Load server rows before dropping pending copies, so an open entry never flickers to "not found".
-      if (sent) await loadData();
+      // Reconcile canonical DB rows after upload.
+      if (sent && isCurrentUser(uid)) await loadTables(['entries']);
     } finally {
       flushingRef.current = false;
-      setRejectedCount(rejected);
-      setOutbox(loadOutbox(uid));
+      if (isCurrentUser(uid)) {
+        setRejectedCount(rejected);
+        setOutbox(loadOutbox(uid));
+      }
     }
-  }, [user, saveEntry, loadData]);
+  }, [userId, saveEntry, loadTables, isCurrentUser, startMutation]);
 
   // Track connectivity; on reconnect sync the outbox and refresh. Retry every 30 s while entries wait (flaky signal fires no event).
-  // Same when the app is reopened: Realtime never replays what changed while the phone or laptop slept.
+  // Same when the app is reopened (throttled once Realtime is joined; refreshes timezone caches on resume).
   useEffect(() => {
-    const refresh = () => void flushOutbox().then(() => loadData());
-    const up = () => { setOnline(true); refresh(); };
+    const up = () => {
+      setOnline(true);
+      void flushOutbox().then(() => loadData());
+    };
     const down = () => setOnline(false);
-    const reopened = () => { if (document.visibilityState === 'visible') refresh(); };
+    const reopened = () => {
+      if (document.visibilityState !== 'visible') return;
+      refreshTimezoneCaches();
+      const stale =
+        !realtimeJoinedOnceRef.current ||
+        realtimeDisconnectedRef.current ||
+        Date.now() - lastFullLoadAtRef.current > VISIBILITY_REFRESH_COOLDOWN_MS;
+      void flushOutbox().then(() => { if (stale) return loadData(); });
+    };
     window.addEventListener('online', up);
     window.addEventListener('offline', down);
     document.addEventListener('visibilitychange', reopened);
@@ -517,86 +756,156 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // ---- Accounts ----
   const addAccount = useCallback<AppContextType['addAccount']>(
     (input) => {
+      const name = input.name.trim();
+      const currency = input.currency ?? 'HKD';
       if (IS_DEMO_MODE) {
         const id = crypto.randomUUID();
-        setAccounts((prev) => [...prev, { id, name: input.name.trim(), currency: input.currency ?? 'HKD', archived: false, sort: input.sort ?? prev.length }]);
+        setAccounts((prev) => upsertByIdSorted(prev, { id, name, currency, archived: false, sort: input.sort ?? prev.length }, compareBySortThenId));
         return Promise.resolve({ success: true, id });
       }
       return write('adding account', async (uid) => {
+        const mut = startMutation('accounts');
         const { data, error } = await supabase.from('accounts')
-          .insert({ user_id: uid, name: input.name.trim(), currency: input.currency ?? 'HKD', sort: input.sort ?? 0 })
-          .select('id').single();
+          .insert({ user_id: uid, name, currency, sort: input.sort ?? 0 })
+          .select(ACCOUNT_COLS).single();
         if (error) throw error;
-        return { id: data.id as string };
+        const created = toAccount(data);
+        commitLocalWrite(uid, 'accounts', mut, () => {
+          setAccounts((prev) => upsertByIdSorted(prev, created, compareBySortThenId));
+        });
+        return { id: created.id };
       });
     },
-    [write]
+    [write, startMutation, commitLocalWrite]
   );
   const updateAccount = useCallback<AppContextType['updateAccount']>(
     (id, u) => {
       if (IS_DEMO_MODE) {
-        setAccounts((prev) => prev.map((a) => (a.id === id ? { ...a, ...u, name: u.name !== undefined ? u.name.trim() : a.name } : a)));
+        setAccounts((prev) =>
+          prev.map((a) => (a.id === id ? { ...a, ...u, name: u.name !== undefined ? u.name.trim() : a.name } : a))
+            .sort(compareBySortThenId)
+        );
         return Promise.resolve({ success: true });
       }
-      return write('updating account', async (uid) => ok(await supabase.from('accounts')
-        .update({ ...(u.name !== undefined && { name: u.name.trim() }), ...(u.currency !== undefined && { currency: u.currency }),
-          ...(u.archived !== undefined && { archived: u.archived }), ...(u.sort !== undefined && { sort: u.sort }) })
-        .eq('id', id).eq('user_id', uid)));
+      return write('updating account', async (uid) => {
+        const mut = startMutation('accounts');
+        const { data, error } = await supabase.from('accounts')
+          .update({ ...(u.name !== undefined && { name: u.name.trim() }), ...(u.currency !== undefined && { currency: u.currency }),
+            ...(u.archived !== undefined && { archived: u.archived }), ...(u.sort !== undefined && { sort: u.sort }) })
+          .eq('id', id).eq('user_id', uid)
+          .select(ACCOUNT_COLS).single();
+        if (error) throw error;
+        const updated = toAccount(data);
+        commitLocalWrite(uid, 'accounts', mut, () => {
+          setAccounts((prev) => upsertByIdSorted(prev, updated, compareBySortThenId));
+        });
+      });
     },
-    [write]
+    [write, startMutation, commitLocalWrite]
   );
   const deleteAccount = useCallback(
     (id: string) => {
-      if (IS_DEMO_MODE) {
+      const patch = () => {
         setAccounts((prev) => prev.filter((a) => a.id !== id));
+        setSubscriptions((prev) => prev.map((s) => (s.accountId === id ? { ...s, accountId: undefined } : s)));
+      };
+      if (IS_DEMO_MODE) {
+        patch();
         return Promise.resolve({ success: true });
       }
-      return write('deleting account', async (uid) => ok(await supabase.from('accounts').delete().eq('id', id).eq('user_id', uid)));
+      return write('deleting account', async (uid) => {
+        const accMut = startMutation('accounts');
+        const subMut = startMutation('subscriptions');
+        ok(await supabase.from('accounts').delete().eq('id', id).eq('user_id', uid));
+        commitLocalWrite(uid, 'accounts', accMut, () => setAccounts((prev) => prev.filter((a) => a.id !== id)));
+        commitLocalWrite(uid, 'subscriptions', subMut, () =>
+          setSubscriptions((prev) => prev.map((s) => (s.accountId === id ? { ...s, accountId: undefined } : s)))
+        );
+      });
     },
-    [write]
+    [write, startMutation, commitLocalWrite]
   );
 
   // ---- Categories ----
   const addCategory = useCallback<AppContextType['addCategory']>(
     (input) => {
+      const name = input.name.trim();
       if (IS_DEMO_MODE) {
         const id = crypto.randomUUID();
-        setCategories((prev) => [...prev, { id, name: input.name.trim(), kind: input.kind, icon: input.icon, color: input.color, archived: false, sort: input.sort ?? prev.length }]);
+        setCategories((prev) => upsertByIdSorted(
+          prev,
+          { id, name, kind: input.kind, icon: input.icon, color: input.color, archived: false, sort: input.sort ?? prev.length },
+          compareBySortThenId
+        ));
         return Promise.resolve({ success: true, id });
       }
       return write('adding category', async (uid) => {
+        const mut = startMutation('categories');
         const { data, error } = await supabase.from('categories')
-          .insert({ user_id: uid, name: input.name.trim(), kind: input.kind, icon: input.icon ?? null, color: input.color ?? null, sort: input.sort ?? 0 })
-          .select('id').single();
+          .insert({ user_id: uid, name, kind: input.kind, icon: input.icon ?? null, color: input.color ?? null, sort: input.sort ?? 0 })
+          .select(CATEGORY_COLS).single();
         if (error) throw error;
-        return { id: data.id as string };
+        const created = toCategory(data);
+        commitLocalWrite(uid, 'categories', mut, () => {
+          setCategories((prev) => upsertByIdSorted(prev, created, compareBySortThenId));
+        });
+        return { id: created.id };
       });
     },
-    [write]
+    [write, startMutation, commitLocalWrite]
   );
   const updateCategory = useCallback<AppContextType['updateCategory']>(
     (id, u) => {
       if (IS_DEMO_MODE) {
-        setCategories((prev) => prev.map((c) => (c.id === id ? { ...c, ...u, name: u.name !== undefined ? u.name.trim() : c.name } : c)));
+        setCategories((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, ...u, name: u.name !== undefined ? u.name.trim() : c.name } : c))
+            .sort(compareBySortThenId)
+        );
         return Promise.resolve({ success: true });
       }
-      return write('updating category', async (uid) => ok(await supabase.from('categories')
-        .update({ ...(u.name !== undefined && { name: u.name.trim() }), ...(u.kind !== undefined && { kind: u.kind }),
-          ...('icon' in u && { icon: u.icon ?? null }), ...('color' in u && { color: u.color ?? null }),
-          ...(u.archived !== undefined && { archived: u.archived }), ...(u.sort !== undefined && { sort: u.sort }) })
-        .eq('id', id).eq('user_id', uid)));
+      return write('updating category', async (uid) => {
+        const mut = startMutation('categories');
+        const { data, error } = await supabase.from('categories')
+          .update({ ...(u.name !== undefined && { name: u.name.trim() }), ...(u.kind !== undefined && { kind: u.kind }),
+            ...('icon' in u && { icon: u.icon ?? null }), ...('color' in u && { color: u.color ?? null }),
+            ...(u.archived !== undefined && { archived: u.archived }), ...(u.sort !== undefined && { sort: u.sort }) })
+          .eq('id', id).eq('user_id', uid)
+          .select(CATEGORY_COLS).single();
+        if (error) throw error;
+        const updated = toCategory(data);
+        commitLocalWrite(uid, 'categories', mut, () => {
+          setCategories((prev) => upsertByIdSorted(prev, updated, compareBySortThenId));
+        });
+      });
     },
-    [write]
+    [write, startMutation, commitLocalWrite]
   );
   const deleteCategory = useCallback(
     (id: string) => {
-      if (IS_DEMO_MODE) {
+      const patch = () => {
         setCategories((prev) => prev.filter((c) => c.id !== id));
+        setEntries((prev) => prev.map((e) => (e.categoryId === id ? { ...e, categoryId: undefined } : e)));
+        setSubscriptions((prev) => prev.map((s) => (s.categoryId === id ? { ...s, categoryId: undefined } : s)));
+      };
+      if (IS_DEMO_MODE) {
+        patch();
         return Promise.resolve({ success: true });
       }
-      return write('deleting category', async (uid) => ok(await supabase.from('categories').delete().eq('id', id).eq('user_id', uid)));
+      return write('deleting category', async (uid) => {
+        const catMut = startMutation('categories');
+        const entMut = startMutation('entries');
+        const subMut = startMutation('subscriptions');
+        ok(await supabase.from('categories').delete().eq('id', id).eq('user_id', uid));
+        commitLocalWrite(uid, 'categories', catMut, () => setCategories((prev) => prev.filter((c) => c.id !== id)));
+        commitLocalWrite(uid, 'entries', entMut, () =>
+          setEntries((prev) => prev.map((e) => (e.categoryId === id ? { ...e, categoryId: undefined } : e)))
+        );
+        commitLocalWrite(uid, 'subscriptions', subMut, () =>
+          setSubscriptions((prev) => prev.map((s) => (s.categoryId === id ? { ...s, categoryId: undefined } : s)))
+        );
+      });
     },
-    [write]
+    [write, startMutation, commitLocalWrite]
   );
 
   // ---- Trips ----
@@ -614,47 +923,77 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           budgetHkd: input.budgetHkd,
           archived: Boolean(input.archived),
         };
-        setTrips((prev) => [created, ...prev]);
+        setTrips((prev) => upsertByIdSorted(prev, created, undefined, true));
         return Promise.resolve({ success: true, id });
       }
       return write('adding trip', async (uid) => {
+        const mut = startMutation('trips');
         const { data, error } = await supabase.from('trips')
           .insert({ user_id: uid, ...tripRow({ defaultCurrency: 'GBP', archived: false, ...input }) })
-          .select('id').single();
+          .select(TRIP_COLS).single();
         if (error) throw error;
-        return { id: data.id as string };
+        const created = toTrip(data);
+        commitLocalWrite(uid, 'trips', mut, () => {
+          setTrips((prev) => upsertByIdSorted(prev, created, undefined, true));
+        });
+        return { id: created.id };
       });
     },
-    [write]
+    [write, startMutation, commitLocalWrite]
   );
   const updateTrip = useCallback<AppContextType['updateTrip']>(
-    async (id, u) => {
+    (id, u) => {
       if (IS_DEMO_MODE) {
         if (u.archived) stopAutoTag(id);
-        setTrips((prev) => prev.map((t) => (t.id === id ? { ...t, ...u, name: u.name !== undefined ? u.name.trim() : t.name } : t)));
-        return { success: true };
+        setTrips((prev) =>
+          prev.map((t) => (t.id === id ? {
+            ...t,
+            ...u,
+            name: u.name !== undefined ? u.name.trim() : t.name,
+            defaultCurrency: u.defaultCurrency !== undefined ? (u.defaultCurrency.trim().toUpperCase() || 'GBP') : t.defaultCurrency,
+          } : t))
+        );
+        return Promise.resolve({ success: true });
       }
-      const r = await write('updating trip', async (uid) => ok(await supabase.from('trips')
-        .update(tripRow(u))
-        .eq('id', id).eq('user_id', uid)));
-      if (r.success && u.archived) stopAutoTag(id);
-      return r;
+      return write('updating trip', async (uid) => {
+        const mut = startMutation('trips');
+        const { data, error } = await supabase.from('trips')
+          .update(tripRow(u))
+          .eq('id', id).eq('user_id', uid)
+          .select(TRIP_COLS).single();
+        if (error) throw error;
+        const updated = toTrip(data);
+        if (isCurrentUser(uid) && updated.archived) stopAutoTag(id);
+        commitLocalWrite(uid, 'trips', mut, () => {
+          setTrips((prev) => upsertByIdSorted(prev, updated, undefined, true));
+        });
+      });
     },
-    [write, stopAutoTag]
+    [write, stopAutoTag, isCurrentUser, startMutation, commitLocalWrite]
   );
   const deleteTrip = useCallback(
-    async (id: string): Promise<Result> => {
-      if (IS_DEMO_MODE) {
+    (id: string) => {
+      const patch = () => {
         stopAutoTag(id);
         setTrips((prev) => prev.filter((t) => t.id !== id));
         setEntries((prev) => prev.map((e) => (e.tripId === id ? { ...e, tripId: undefined } : e)));
-        return { success: true };
+      };
+      if (IS_DEMO_MODE) {
+        patch();
+        return Promise.resolve({ success: true });
       }
-      const r = await write('deleting trip', async (uid) => ok(await supabase.from('trips').delete().eq('id', id).eq('user_id', uid)));
-      if (r.success) stopAutoTag(id);
-      return r;
+      return write('deleting trip', async (uid) => {
+        const tripMut = startMutation('trips');
+        const entMut = startMutation('entries');
+        ok(await supabase.from('trips').delete().eq('id', id).eq('user_id', uid));
+        if (isCurrentUser(uid)) stopAutoTag(id);
+        commitLocalWrite(uid, 'trips', tripMut, () => setTrips((prev) => prev.filter((t) => t.id !== id)));
+        commitLocalWrite(uid, 'entries', entMut, () =>
+          setEntries((prev) => prev.map((e) => (e.tripId === id ? { ...e, tripId: undefined } : e)))
+        );
+      });
     },
-    [write, stopAutoTag]
+    [write, stopAutoTag, isCurrentUser, startMutation, commitLocalWrite]
   );
 
   // ---- Subscriptions ----
@@ -662,39 +1001,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (input) => {
       if (IS_DEMO_MODE) {
         const id = crypto.randomUUID();
-        setSubscriptions((prev) => [...prev, { currency: 'HKD', fxRate: 1, active: true, ...input, id }]);
+        const created: Subscription = { currency: 'HKD', fxRate: 1, active: true, ...input, id };
+        setSubscriptions((prev) => upsertByIdSorted(prev, created, compareSubByNextDate));
         return Promise.resolve({ success: true, id });
       }
       return write('adding subscription', async (uid) => {
+        const mut = startMutation('subscriptions');
         const { data, error } = await supabase.from('subscriptions')
           .insert({ user_id: uid, ...subscriptionRow({ currency: 'HKD', fxRate: 1, active: true, ...input }) })
-          .select('id').single();
+          .select(SUBSCRIPTION_COLS).single();
         if (error) throw error;
-        return { id: data.id as string };
+        const created = toSubscription(data);
+        commitLocalWrite(uid, 'subscriptions', mut, () => {
+          setSubscriptions((prev) => upsertByIdSorted(prev, created, compareSubByNextDate));
+        });
+        return { id: created.id };
       });
     },
-    [write]
+    [write, startMutation, commitLocalWrite]
   );
   const updateSubscription = useCallback<AppContextType['updateSubscription']>(
     (id, u) => {
       if (IS_DEMO_MODE) {
-        setSubscriptions((prev) => prev.map((s) => (s.id === id ? { ...s, ...u, nextDate: u.nextDate ?? s.nextDate } : s)));
+        setSubscriptions((prev) =>
+          prev.map((s) => (s.id === id ? { ...s, ...u, nextDate: u.nextDate ?? s.nextDate } : s))
+            .sort(compareSubByNextDate)
+        );
         return Promise.resolve({ success: true });
       }
-      return write('updating subscription', async (uid) =>
-        ok(await supabase.from('subscriptions').update(subscriptionRow(u)).eq('id', id).eq('user_id', uid)));
+      return write('updating subscription', async (uid) => {
+        const mut = startMutation('subscriptions');
+        const { data, error } = await supabase.from('subscriptions')
+          .update(subscriptionRow(u))
+          .eq('id', id).eq('user_id', uid)
+          .select(SUBSCRIPTION_COLS).single();
+        if (error) throw error;
+        const updated = toSubscription(data);
+        commitLocalWrite(uid, 'subscriptions', mut, () => {
+          setSubscriptions((prev) => upsertByIdSorted(prev, updated, compareSubByNextDate));
+        });
+      });
     },
-    [write]
+    [write, startMutation, commitLocalWrite]
   );
   const deleteSubscription = useCallback(
     (id: string) => {
-      if (IS_DEMO_MODE) {
+      const patch = () => {
         setSubscriptions((prev) => prev.filter((s) => s.id !== id));
+        setEntries((prev) => prev.map((e) => (e.subscriptionId === id ? { ...e, subscriptionId: undefined } : e)));
+      };
+      if (IS_DEMO_MODE) {
+        patch();
         return Promise.resolve({ success: true });
       }
-      return write('deleting subscription', async (uid) => ok(await supabase.from('subscriptions').delete().eq('id', id).eq('user_id', uid)));
+      return write('deleting subscription', async (uid) => {
+        const subMut = startMutation('subscriptions');
+        const entMut = startMutation('entries');
+        ok(await supabase.from('subscriptions').delete().eq('id', id).eq('user_id', uid));
+        commitLocalWrite(uid, 'subscriptions', subMut, () => setSubscriptions((prev) => prev.filter((s) => s.id !== id)));
+        commitLocalWrite(uid, 'entries', entMut, () =>
+          setEntries((prev) => prev.map((e) => (e.subscriptionId === id ? { ...e, subscriptionId: undefined } : e)))
+        );
+      });
     },
-    [write]
+    [write, startMutation, commitLocalWrite]
   );
 
   // ---- Friends ----
@@ -702,16 +1072,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (f) => {
       if (IS_DEMO_MODE) {
         const id = crypto.randomUUID();
-        setFriendRows((prev) => [{ id, user_id: user?.id ?? '', name: f.name, avatar: f.avatar || null }, ...prev]);
+        setFriendRows((prev) => upsertByIdSorted(prev, { id, user_id: userId ?? '', name: f.name, avatar: f.avatar || null }, undefined, true));
         return Promise.resolve({ success: true, id });
       }
       return write('adding friend', async (uid) => {
-        const { data, error } = await supabase.from('friends').insert({ user_id: uid, name: f.name, avatar: f.avatar || null }).select('id').single();
+        const mut = startMutation('friends');
+        const { data, error } = await supabase.from('friends')
+          .insert({ user_id: uid, name: f.name, avatar: f.avatar || null })
+          .select(FRIEND_COLS).single();
         if (error) throw error;
-        return { id: data.id as string };
+        const created = data as FriendRow;
+        commitLocalWrite(uid, 'friends', mut, () => {
+          setFriendRows((prev) => upsertByIdSorted(prev, created, undefined, true));
+        });
+        return { id: created.id };
       });
     },
-    [write, user]
+    [write, userId, startMutation, commitLocalWrite]
   );
   const updateFriend = useCallback<AppContextType['updateFriend']>(
     (friendId, updates) => {
@@ -722,9 +1099,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setFriendRows((prev) => prev.map((f) => (f.id === friendId ? { ...f, ...row } : f)));
         return Promise.resolve({ success: true });
       }
-      return write('updating friend', async (uid) => ok(await supabase.from('friends').update(row).eq('id', friendId).eq('user_id', uid)));
+      return write('updating friend', async (uid) => {
+        const mut = startMutation('friends');
+        const { data, error } = await supabase.from('friends')
+          .update(row)
+          .eq('id', friendId).eq('user_id', uid)
+          .select(FRIEND_COLS).single();
+        if (error) throw error;
+        const updated = data as FriendRow;
+        commitLocalWrite(uid, 'friends', mut, () => {
+          setFriendRows((prev) => upsertByIdSorted(prev, updated, undefined, true));
+        });
+      });
     },
-    [write]
+    [write, startMutation, commitLocalWrite]
   );
   // The database refuses to delete a friend that has any entries or shares (it would rewrite history).
   const deleteFriend = useCallback(
@@ -736,11 +1124,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setFriendRows((prev) => prev.filter((f) => f.id !== friendId));
         return Promise.resolve({ success: true });
       }
-      return write('deleting friend', async (uid) => ok(await supabase.from('friends').delete().eq('id', friendId).eq('user_id', uid)));
+      return write('deleting friend', async (uid) => {
+        const mut = startMutation('friends');
+        ok(await supabase.from('friends').delete().eq('id', friendId).eq('user_id', uid));
+        commitLocalWrite(uid, 'friends', mut, () => {
+          setFriendRows((prev) => prev.filter((f) => f.id !== friendId));
+        });
+      });
     },
-    [write, entries]
+    [write, entries, startMutation, commitLocalWrite]
   );
-  const getFriendById = useCallback((friendId: string) => friends.find((f) => f.id === friendId), [friends]);
+  const getFriendById = useCallback((friendId: string) => indexById(friends).get(friendId), [friends]);
 
   const value = useMemo<AppContextType>(() => ({
     friends, accounts, categories, trips, activeTripId, setActiveTripId, entries: allEntries, subscriptions, loading, error, isProcessing, refetch: loadData,

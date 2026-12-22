@@ -13,10 +13,72 @@ import type { Account, Category, CategoryKind, Entry } from '../types';
 export const round2 = (n: number): number =>
   (Math.sign(n) * Math.round(Number((Math.abs(n) * 100).toPrecision(15)))) / 100 + 0;
 
-const pad = (n: number) => String(n).padStart(2, '0');
+const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+const DATE_CACHE_MAX = 20_000;
+const isoTimeCache = new Map<string, number>();
+const localDayCache = new Map<string, string>();
+let cachedTzKey = '';
+let tzRevision = 0;
+let shortMonthDayFmt: Intl.DateTimeFormat | null = null;
+const tzListeners = new Set<() => void>();
+
+/** Monotonic counter incremented whenever `refreshTimezoneCaches()` detects a timezone change. */
+export function getTimezoneRevision(): number {
+  return tzRevision;
+}
+
+function currentTimezoneKey(): string {
+  try {
+    return `${Intl.DateTimeFormat().resolvedOptions().timeZone}|${new Date().getTimezoneOffset()}`;
+  } catch {
+    return String(new Date().getTimezoneOffset());
+  }
+}
+
+/** Subscribe to timezone changes detected by `refreshTimezoneCaches()`. */
+export function onTimezoneChange(cb: () => void): () => void {
+  tzListeners.add(cb);
+  return () => { tzListeners.delete(cb); };
+}
+
+/**
+ * Check device timezone once (e.g. on visibility resume or focus) and clear timezone-dependent
+ * caches & formatters only when the timezone actually changed. Never called per-entry in hot loops.
+ */
+export function refreshTimezoneCaches(): boolean {
+  const tz = currentTimezoneKey();
+  if (tz === cachedTzKey) return false;
+  cachedTzKey = tz;
+  tzRevision++;
+  localDayCache.clear();
+  shortMonthDayFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+  for (const cb of tzListeners) cb();
+  return true;
+}
+
+// Initialize once at module load.
+refreshTimezoneCaches();
+
+/** Cached epoch ms for an ISO timestamp string (UTC epoch is timezone-independent). */
+export const parseIsoTime = (iso: string): number => {
+  let t = isoTimeCache.get(iso);
+  if (t === undefined) {
+    t = Date.parse(iso);
+    if (isoTimeCache.size >= DATE_CACHE_MAX) isoTimeCache.clear();
+    isoTimeCache.set(iso, t);
+  }
+  return t;
+};
+
 export const localDay = (iso: string): string => {
-  const d = new Date(iso);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  let day = localDayCache.get(iso);
+  if (day === undefined) {
+    const d = new Date(parseIsoTime(iso));
+    day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    if (localDayCache.size >= DATE_CACHE_MAX) localDayCache.clear();
+    localDayCache.set(iso, day);
+  }
+  return day;
 };
 export const localMonth = (iso: string): string => localDay(iso).slice(0, 7);
 
@@ -44,10 +106,9 @@ export const weekRange = (offset = 0, now = new Date()): DateRange => {
   return { from, to: new Date(from.getFullYear(), from.getMonth(), from.getDate() + 7) };
 };
 
-const inRange = (e: Entry, r?: DateRange): boolean => {
-  if (!r) return true;
-  const t = new Date(e.occurredAt).getTime();
-  return t >= r.from.getTime() && t < r.to.getTime();
+const inBounds = (e: Entry, fromMs: number, toMs: number): boolean => {
+  const t = parseIsoTime(e.occurredAt);
+  return Number.isFinite(t) && t >= fromMs && t < toMs;
 };
 
 // ---------------------------------------------------------------------------
@@ -123,17 +184,15 @@ export function totalOwing(entries: Entry[]): number {
   return round2(t);
 }
 
-export function getLastActivity(friendId: string, entries: Entry[], now = new Date()): string {
-  const times = entries
-    .filter((e) => e.friendId === friendId || e.shares.some((s) => s.friendId === friendId))
-    .map((e) => new Date(e.occurredAt).getTime());
-  if (times.length === 0) return 'Never';
-  // Local calendar date as a UTC day number, so every day is exactly 24 h (no DST).
-  const dayNumber = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
-  const past = times.filter((t) => dayNumber(new Date(t)) <= dayNumber(now)); // an entry can be dated ahead
-  if (past.length === 0) return 'Upcoming';
-  const date = new Date(Math.max(...past));
-  const diffDays = dayNumber(now) - dayNumber(date);
+// Local calendar date as a UTC day number, so every day is exactly 24 h (no DST).
+const localDayNumber = (d: Date): number => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
+
+export function formatLastActivity(maxMs: number | null | undefined, now: Date | number = new Date()): string {
+  if (maxMs === undefined) return 'Never';
+  if (maxMs === null) return 'Upcoming';
+  if (!Number.isFinite(maxMs)) return 'Never';
+  const nowDate = typeof now === 'number' ? new Date(now) : now;
+  const diffDays = localDayNumber(nowDate) - localDayNumber(new Date(maxMs));
   if (diffDays <= 0) return 'Today';
   if (diffDays === 1) return 'Yesterday';
   if (diffDays < 7) return `${diffDays} days ago`;
@@ -141,7 +200,45 @@ export function getLastActivity(friendId: string, entries: Entry[], now = new Da
     const weeks = Math.floor(diffDays / 7);
     return `${weeks} week${weeks > 1 ? 's' : ''} ago`;
   }
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return shortMonthDayFmt!.format(new Date(maxMs));
+}
+
+/** Single-pass O(N) map of friendId -> latest past entry timestamp (ms), or null if only future entries exist. */
+export function friendLastActivityMsMap(entries: Entry[], now = new Date()): Map<string, number | null> {
+  const latest = new Map<string, number | null>();
+  const todayNum = localDayNumber(now);
+  const record = (friendId: string, t: number, isPast: boolean) => {
+    const prev = latest.get(friendId);
+    if (isPast) {
+      if (prev === undefined || prev === null || t > prev) latest.set(friendId, t);
+    } else if (prev === undefined) {
+      latest.set(friendId, null);
+    }
+  };
+  for (const e of entries) {
+    const t = parseIsoTime(e.occurredAt);
+    if (!Number.isFinite(t)) continue;
+    const isPast = localDayNumber(new Date(t)) <= todayNum;
+    if (e.friendId) record(e.friendId, t, isPast);
+    for (const s of e.shares) record(s.friendId, t, isPast);
+  }
+  return latest;
+}
+
+export function getLastActivity(friendId: string, entries: Entry[], now = new Date()): string {
+  const todayNum = localDayNumber(now);
+  let maxMs: number | null | undefined;
+  for (const e of entries) {
+    if (e.friendId !== friendId && !e.shares.some((s) => s.friendId === friendId)) continue;
+    const t = parseIsoTime(e.occurredAt);
+    if (!Number.isFinite(t)) continue;
+    if (localDayNumber(new Date(t)) <= todayNum) {
+      if (maxMs === undefined || maxMs === null || t > maxMs) maxMs = t;
+    } else if (maxMs === undefined) {
+      maxMs = null;
+    }
+  }
+  return formatLastActivity(maxMs, now);
 }
 
 // ---------------------------------------------------------------------------
@@ -178,17 +275,20 @@ export function netWorthSeries(
   fx?: Record<string, number>
 ): { at: Date; value: number }[] {
   const live = new Map(accounts.filter((a) => !a.archived).map((a) => [a.id, rate(fx, a.currency)]));
-  const sorted = [...entries].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  const sorted = entries
+    .map((e) => ({ e, t: parseIsoTime(e.occurredAt) }))
+    .filter((x) => Number.isFinite(x.t))
+    .sort((a, b) => a.t - b.t);
   const friends = new Map<string, number>();
   let cash = 0;
   let owed = 0;
   let i = 0;
-  return [...points]
-    .map((p, idx) => ({ p, idx }))
-    .sort((a, b) => a.p.getTime() - b.p.getTime())
-    .map(({ p, idx }) => {
-      while (i < sorted.length && new Date(sorted[i].occurredAt).getTime() <= p.getTime()) {
-        const e = sorted[i++];
+  return points
+    .map((p, idx) => ({ p, t: p.getTime(), idx }))
+    .sort((a, b) => a.t - b.t)
+    .map(({ p, t, idx }) => {
+      while (i < sorted.length && sorted[i].t <= t) {
+        const e = sorted[i++].e;
         for (const [id, d] of accountDeltas(e)) cash += d * (live.get(id) ?? 0);
         for (const [id, d] of friendDeltas(e)) {
           const before = friends.get(id) ?? 0;
@@ -210,8 +310,10 @@ export function netWorthSeries(
 export function rangeTotals(entries: Entry[], range?: DateRange): { expense: number; income: number; net: number } {
   let expense = 0;
   let income = 0;
+  const fromMs = range ? range.from.getTime() : -Infinity;
+  const toMs = range ? range.to.getTime() : Infinity;
   for (const e of entries) {
-    if (!inRange(e, range)) continue;
+    if (range && !inBounds(e, fromMs, toMs)) continue;
     expense += myExpense(e);
     income += incomeAmount(e);
   }
@@ -227,12 +329,15 @@ export interface CategoryTotal {
 /** Totals per category for one kind, largest first. Entries with a zero amount are skipped. */
 export function totalsByCategory(entries: Entry[], kind: CategoryKind, range?: DateRange): CategoryTotal[] {
   const m = new Map<string | null, number>();
+  const fromMs = range ? range.from.getTime() : -Infinity;
+  const toMs = range ? range.to.getTime() : Infinity;
   for (const e of entries) {
-    if (e.kind !== kind || !inRange(e, range)) continue;
+    if (e.kind !== kind || (range && !inBounds(e, fromMs, toMs))) continue;
     const v = kind === 'expense' ? myExpense(e) : incomeAmount(e);
     if (v > 0) m.set(e.categoryId ?? null, (m.get(e.categoryId ?? null) ?? 0) + v);
   }
-  const sum = [...m.values()].reduce((s, v) => s + v, 0);
+  let sum = 0;
+  for (const v of m.values()) sum += v;
   return [...m.entries()]
     .map(([categoryId, total]) => ({
       categoryId,
@@ -245,9 +350,11 @@ export function totalsByCategory(entries: Entry[], kind: CategoryKind, range?: D
 /** Entries of one kind in one category (null = uncategorised) within a range, newest first. */
 export function categoryEntries(entries: Entry[], kind: CategoryKind, categoryId: string | null, range?: DateRange): Entry[] {
   const amt = kind === 'expense' ? myExpense : incomeAmount;
+  const fromMs = range ? range.from.getTime() : -Infinity;
+  const toMs = range ? range.to.getTime() : Infinity;
   return entries
-    .filter((e) => e.kind === kind && (e.categoryId ?? null) === categoryId && inRange(e, range) && amt(e) > 0)
-    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+    .filter((e) => e.kind === kind && (e.categoryId ?? null) === categoryId && (!range || inBounds(e, fromMs, toMs)) && amt(e) > 0)
+    .sort((a, b) => parseIsoTime(b.occurredAt) - parseIsoTime(a.occurredAt));
 }
 
 export interface SeriesPoint {
@@ -258,38 +365,60 @@ export interface SeriesPoint {
 
 /** Income vs my expense for every day of a month (`month` is 0-based). */
 export function dailySeries(entries: Entry[], year: number, month: number): SeriesPoint[] {
+  const fromMs = new Date(year, month, 1).getTime();
+  const toMs = new Date(year, month + 1, 1).getTime();
   const days = new Date(year, month + 1, 0).getDate();
   const pts = Array.from({ length: days }, (_, i) => ({
     key: `${year}-${pad(month + 1)}-${pad(i + 1)}`,
     income: 0,
     expense: 0,
   }));
-  const byKey = new Map(pts.map((p) => [p.key, p]));
   for (const e of entries) {
-    const p = byKey.get(localDay(e.occurredAt));
+    const t = parseIsoTime(e.occurredAt);
+    if (!Number.isFinite(t) || t < fromMs || t >= toMs) continue;
+    const p = pts[new Date(t).getDate() - 1];
     if (!p) continue;
     p.income += incomeAmount(e);
     p.expense += myExpense(e);
   }
-  return pts.map((p) => ({ ...p, income: round2(p.income), expense: round2(p.expense) }));
+  for (const p of pts) {
+    p.income = round2(p.income);
+    p.expense = round2(p.expense);
+  }
+  return pts;
 }
 
 /** Income vs my expense for each of the 12 months of a year. */
 export function monthlySeries(entries: Entry[], year: number): SeriesPoint[] {
+  const fromMs = new Date(year, 0, 1).getTime();
+  const toMs = new Date(year + 1, 0, 1).getTime();
   const pts = Array.from({ length: 12 }, (_, i) => ({ key: `${year}-${pad(i + 1)}`, income: 0, expense: 0 }));
-  const byKey = new Map(pts.map((p) => [p.key, p]));
   for (const e of entries) {
-    const p = byKey.get(localMonth(e.occurredAt));
+    const t = parseIsoTime(e.occurredAt);
+    if (!Number.isFinite(t) || t < fromMs || t >= toMs) continue;
+    const p = pts[new Date(t).getMonth()];
     if (!p) continue;
     p.income += incomeAmount(e);
     p.expense += myExpense(e);
   }
-  return pts.map((p) => ({ ...p, income: round2(p.income), expense: round2(p.expense) }));
+  for (const p of pts) {
+    p.income = round2(p.income);
+    p.expense = round2(p.expense);
+  }
+  return pts;
 }
 
 /** % change from prev to cur, rounded. null when there is no previous amount to compare. */
 export const pctChange = (cur: number, prev: number): number | null => (prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null);
 
+const categoryMapCache = new WeakMap<Category[], Map<string, Category>>();
 /** Category lookup helper for UIs. */
-export const categoryName = (categories: Category[], id?: string | null): string =>
-  categories.find((c) => c.id === id)?.name ?? 'Uncategorised';
+export const categoryName = (categories: Category[], id?: string | null): string => {
+  if (!id) return 'Uncategorised';
+  let map = categoryMapCache.get(categories);
+  if (!map) {
+    map = new Map(categories.map((c) => [c.id, c]));
+    categoryMapCache.set(categories, map);
+  }
+  return map.get(id)?.name ?? 'Uncategorised';
+};

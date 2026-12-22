@@ -13,6 +13,7 @@ import { PRESET_AVATARS } from '../constants';
 import { useToast } from '../components/ToastContext';
 import { useSearch } from '../context/SearchContext';
 import { formatCurrency } from '../utils/formatters';
+import { friendLastActivityMsMap } from '../utils/calculations';
 import { EASE_OUT_EXPO, springs } from '../utils/animations';
 import { useAnimations } from '../hooks/useAnimations';
 
@@ -40,15 +41,11 @@ export const Friends: React.FC = () => {
       case 'High-Low':
         sorted.sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));
         break;
-      case 'Recent':
-        sorted.sort((a, b) => {
-          const latest = (friendId: string) => {
-            const e = entries.find((x) => x.friendId === friendId || x.shares.some((sh) => sh.friendId === friendId));
-            return e ? new Date(e.occurredAt).getTime() : 0; // entries are newest first
-          };
-          return latest(b.id) - latest(a.id);
-        });
+      case 'Recent': {
+        const latestMs = friendLastActivityMsMap(entries);
+        sorted.sort((a, b) => (latestMs.get(b.id) ?? 0) - (latestMs.get(a.id) ?? 0));
         break;
+      }
     }
 
     return sorted;

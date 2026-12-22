@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Plus } from 'lucide-react';
 import { BackButton } from '../components/BackButton';
 import { DataLoadErrorBanner } from '../components/DataLoadErrorBanner';
@@ -53,9 +53,10 @@ export const Subscriptions: React.FC = () => {
   const currency = subscriptionCurrency(account, f.currency);
   const currencies = [...new Set(['HKD', 'GBP', 'EUR', 'USD', currency, ...accounts.map((a) => a.currency)])];
 
+  const fxMap = useMemo(() => latestFx(entries, accounts), [entries, accounts]);
   // Booked rate, then the rule's own; with neither, today's ECB rate. Always shown, so it is what gets saved.
   const known = currency === 'HKD' ? 1
-    : knownRate(latestFx(entries, accounts)[currency], saved?.currency === currency ? saved.fxRate : undefined);
+    : knownRate(fxMap[currency], saved?.currency === currency ? saved.fxRate : undefined);
   const [ecb, setEcb] = useState<{ currency: string; rate?: number }>();
   const needsLookup = editing !== null && !known;
   useEffect(() => {

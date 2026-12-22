@@ -1,13 +1,36 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { User as SupabaseUser, Session, AuthError } from '@supabase/supabase-js';
 import { clearStoredSession, storedSession, supabase } from '../utils/supabase';
-import { clearCaches } from '../utils/offline';
+import { clearCaches, loadCachedProfile, saveCachedProfile } from '../utils/offline';
 import { DEMO_USER, IS_DEMO_MODE } from '../utils/demoSeed';
 import { User } from '../types';
 
 // Build the hash-based redirect URL so Supabase lands inside the HashRouter SPA.
 // e.g. https://myapp.com/#/dashboard instead of https://myapp.com/dashboard
 const authRedirectTo = (path: string) => `${window.location.origin}/#${path}`;
+
+const createFallbackProfile = (supabaseUser: SupabaseUser): User => ({
+  id: supabaseUser.id,
+  name: supabaseUser.user_metadata?.name || supabaseUser.email?.split('@')[0] || 'User',
+  email: supabaseUser.email || '',
+  avatar:
+    supabaseUser.user_metadata?.avatar_url ||
+    `https://ui-avatars.com/api/?name=${encodeURIComponent(
+      supabaseUser.user_metadata?.name || supabaseUser.email?.split('@')[0] || 'User',
+    )}&background=random`,
+});
+
+const sameProfile = (a: User | null, b: User): boolean =>
+  !!a && a.id === b.id && a.name === b.name && a.email === b.email && a.avatar === b.avatar;
+
+const initialHydratedAuth = (): { session: Session | null; user: User | null } => {
+  if (IS_DEMO_MODE) return { session: null, user: DEMO_USER };
+  const saved = storedSession();
+  if (!saved?.user) return { session: null, user: null };
+  const cached = loadCachedProfile<User>(saved.user.id);
+  const user = cached?.id === saved.user.id ? cached : createFallbackProfile(saved.user);
+  return { session: saved, user };
+};
 
 interface AuthContextType {
   user: User | null;
@@ -25,13 +48,17 @@ interface AuthContextType {
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(() => (IS_DEMO_MODE ? DEMO_USER : null));
-  const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(!IS_DEMO_MODE);
+  // Hydrate synchronously from the saved session + cached profile so the app paints immediately
+  // and fetches profile + ledger data in parallel instead of serially blocking on profiles RTT.
+  const initialRef = useRef<{ session: Session | null; user: User | null } | null>(null);
+  if (initialRef.current === null) initialRef.current = initialHydratedAuth();
+  const [user, setUser] = useState<User | null>(initialRef.current.user);
+  const [session, setSession] = useState<Session | null>(initialRef.current.session);
+  const [loading, setLoading] = useState(!IS_DEMO_MODE && !initialRef.current.user);
   const [isProcessing, setIsProcessing] = useState(false);
   const isLoadingProfileRef = useRef(false);
   /** ID of the user now signed in, readable from the auth listener. */
-  const userIdRef = useRef<string | null>(null);
+  const userIdRef = useRef<string | null>(initialRef.current.user?.id ?? null);
   // Monotonically-increasing counter used to detect and discard stale profile
   // responses that arrive after a timeout fallback has already been applied.
   const profileRequestIdRef = useRef(0);
@@ -40,22 +67,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Uses a request-ID guard so that if the DB query resolves after the timeout
   // fallback has been committed, the stale result is silently ignored.
   const loadUserProfile = useCallback(async (supabaseUser: SupabaseUser): Promise<User | null> => {
-    const createFallbackProfile = (): User => ({
-      id: supabaseUser.id,
-      name: supabaseUser.user_metadata?.name || supabaseUser.email?.split('@')[0] || 'User',
-      email: supabaseUser.email || '',
-      avatar:
-        supabaseUser.user_metadata?.avatar_url ||
-        `https://ui-avatars.com/api/?name=${encodeURIComponent(
-          supabaseUser.user_metadata?.name || supabaseUser.email?.split('@')[0] || 'User',
-        )}&background=random`,
-    });
+    const fallbackProfile = (): User => {
+      const cached = loadCachedProfile<User>(supabaseUser.id);
+      if (cached?.id === supabaseUser.id) return cached;
+      return createFallbackProfile(supabaseUser);
+    };
 
     const requestId = ++profileRequestIdRef.current;
 
     const queryPromise = supabase
       .from('profiles')
-      .select('*')
+      .select('id, name, avatar')
       .eq('id', supabaseUser.id)
       .single();
 
@@ -72,24 +94,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) {
         console.warn('Profile not found, using fallback:', error.message);
-        return createFallbackProfile();
+        return fallbackProfile();
       }
 
-      return {
+      const profile: User = {
         id: data.id,
         name: data.name || supabaseUser.email?.split('@')[0] || 'User',
-        email: data.email || supabaseUser.email || '',
+        email: supabaseUser.email || '',
         avatar:
           data.avatar ||
           `https://ui-avatars.com/api/?name=${encodeURIComponent(data.name || 'User')}&background=random`,
       };
+      saveCachedProfile(profile.id, profile);
+      return profile;
     } catch {
       clearTimeout(timeoutId!);
       if (requestId !== profileRequestIdRef.current) return null;
       // Timeout or thrown network error — ignore late query resolution from this attempt.
       void Promise.resolve(queryPromise).catch(() => {});
       console.warn('Profile query timeout, using fallback');
-      return createFallbackProfile();
+      return fallbackProfile();
     }
   }, []);
 
@@ -98,8 +122,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const profile = await loadUserProfile(supabaseUser);
     if (profile === null) return;
     userIdRef.current = profile.id;
-    // Keep the same object when the identity hasn't changed, so downstream contexts don't re-fetch.
-    setUser((prev) => (prev?.id === profile.id ? prev : profile));
+    // Keep the same object when nothing changed, so downstream consumers skip re-renders.
+    setUser((prev) => (sameProfile(prev, profile) ? prev : profile));
     setLoading(false);
   }, [loadUserProfile]);
 
@@ -157,7 +181,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSession(session);
       // Tab focus and token refreshes repeat the same user: nothing to load.
       if (userIdRef.current === session.user.id) return;
-      setLoading(true);
+      // Switch user identity synchronously so AppProvider remounts immediately and never runs
+      // old-user writes or cache persistence under the new session while profiles loads.
+      userIdRef.current = session.user.id;
+      const cached = loadCachedProfile<User>(session.user.id);
+      setUser(cached?.id === session.user.id ? cached : createFallbackProfile(session.user));
+      setLoading(false);
       void applyProfile(session.user);
     });
 
@@ -167,7 +196,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [applyProfile, applySignedOut]);
 
-  const signInWithPassword = async (email: string, password: string) => {
+  const signInWithPassword = useCallback(async (email: string, password: string) => {
     setIsProcessing(true);
     isLoadingProfileRef.current = true;
     try {
@@ -193,9 +222,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsProcessing(false);
       isLoadingProfileRef.current = false;
     }
-  };
+  }, [applyProfile]);
 
-  const signUp = async (email: string, password: string, name?: string) => {
+  const signUp = useCallback(async (email: string, password: string, name?: string) => {
     setIsProcessing(true);
     try {
       const { error } = await supabase.auth.signUp({
@@ -212,9 +241,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsProcessing(false);
     }
-  };
+  }, []);
 
-  const signInWithGoogle = async (returnPath = '/dashboard') => {
+  const signInWithGoogle = useCallback(async (returnPath = '/dashboard') => {
     setIsProcessing(true);
     try {
       const { error } = await supabase.auth.signInWithOAuth({
@@ -227,9 +256,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsProcessing(false);
     }
-  };
+  }, []);
 
-  const signInWithApple = async (returnPath = '/dashboard') => {
+  const signInWithApple = useCallback(async (returnPath = '/dashboard') => {
     setIsProcessing(true);
     try {
       const { error } = await supabase.auth.signInWithOAuth({
@@ -242,17 +271,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsProcessing(false);
     }
-  };
+  }, []);
 
-  const refreshUser = async () => {
+  const refreshUser = useCallback(async () => {
     if (!session?.user) return;
+    const expectedId = session.user.id;
     const profile = await loadUserProfile(session.user);
-    if (profile === null) return;
-    setUser(profile);
+    if (profile === null || userIdRef.current !== expectedId) return;
+    setUser((prev) => (sameProfile(prev, profile) ? prev : profile));
     setLoading(false);
-  };
+  }, [session, loadUserProfile]);
 
-  const signOut = async () => {
+  const signOut = useCallback(async () => {
     setIsProcessing(true);
     try {
       // Offline, signOut errors before clearing the saved session (even scope 'local' calls the server). Clear it ourselves.
@@ -263,9 +293,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsProcessing(false);
     }
-  };
+  }, [applySignedOut]);
 
-  const value: AuthContextType = {
+  const value = useMemo<AuthContextType>(() => ({
     user,
     session,
     loading,
@@ -276,7 +306,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     signInWithApple,
     signOut,
     refreshUser,
-  };
+  }), [user, session, loading, isProcessing, signInWithPassword, signUp, signInWithGoogle, signInWithApple, signOut, refreshUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

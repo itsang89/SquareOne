@@ -1,4 +1,13 @@
+import { onTimezoneChange } from './calculations';
+
 const moneyFmt = new Map<string, Intl.NumberFormat>();
+let shortDateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+let longDateFmt = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+
+onTimezoneChange(() => {
+  shortDateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+  longDateFmt = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+});
 
 /** Format a number as currency. HKD-first app, so HKD by default. */
 export function formatCurrency(amount: number, currency = 'HKD'): string {
@@ -15,27 +24,20 @@ export function formatCurrency(amount: number, currency = 'HKD'): string {
  */
 export function formatDate(date: string | Date, variant: 'short' | 'long' | 'relative' = 'long'): string {
   const d = typeof date === 'string' ? new Date(date) : date;
-  
-  if (isNaN(d.getTime())) return 'Invalid date';
+  const ms = d.getTime();
+  if (isNaN(ms)) return 'Invalid date';
 
   if (variant === 'short') {
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return shortDateFmt.format(d);
   }
 
   if (variant === 'relative') {
-    const now = new Date();
-    const diffTime = Math.abs(now.getTime() - d.getTime());
-    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-
+    const diffDays = Math.floor(Math.abs(Date.now() - ms) / 86_400_000);
     if (diffDays === 0) return 'Today';
     if (diffDays === 1) return 'Yesterday';
     if (diffDays < 7) return `${diffDays} days ago`;
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return shortDateFmt.format(d);
   }
 
-  return d.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
+  return longDateFmt.format(d);
 }

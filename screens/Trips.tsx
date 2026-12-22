@@ -142,6 +142,10 @@ export const Trips: React.FC = () => {
     () => round2(allTripEntries.reduce((s, e) => s + myExpense(e), 0)),
     [allTripEntries]
   );
+  const liveTripStats = useMemo(
+    () => (selectedTrip ? null : new Map(liveTrips.map((t) => [t.id, computeTripStats(t, allTripEntries)]))),
+    [selectedTrip, liveTrips, allTripEntries]
+  );
 
   const visibleEntries = useMemo(
     () => (selectedTrip ? (stats?.entries ?? []) : allTripEntries),
@@ -347,7 +351,8 @@ export const Trips: React.FC = () => {
                 <p className="text-4xl font-black tracking-tighter tabular-nums leading-none">{hkd(allTripsTotalHkd)}</p>
                 <div className="space-y-1.5 pt-2 border-t-2 border-black">
                   {liveTrips.map((t) => {
-                    const s = computeTripStats(t, entries);
+                    const s = liveTripStats?.get(t.id);
+                    if (!s) return null;
                     return (
                       <button
                         key={t.id}

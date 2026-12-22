@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Home, Plus, BookOpen, PieChart, Wallet, LucideIcon } from 'lucide-react';
 import { EASE_OUT_EXPO, springs } from '../utils/animations';
 import { useAnimations } from '../hooks/useAnimations';
+import { prefetchRoute } from '../utils/routes';
 
 interface NavItemProps {
   to: string;
@@ -17,6 +18,9 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon: Icon, label, isActive }) =>
   return (
     <Link
       to={to}
+      onMouseEnter={() => prefetchRoute(to)}
+      onTouchStart={() => prefetchRoute(to)}
+      onFocus={() => prefetchRoute(to)}
       className="flex-1 flex flex-col items-center justify-center gap-1 group py-1 select-none"
       aria-label={label}
       aria-current={isActive ? 'page' : undefined}
@@ -86,6 +90,9 @@ export const BottomNav: React.FC = () => {
               <Link
                 to="/add"
                 state={preselectedFriendId ? { splitFriendId: preselectedFriendId } : undefined}
+                onMouseEnter={() => prefetchRoute('/add')}
+                onTouchStart={() => prefetchRoute('/add')}
+                onFocus={() => prefetchRoute('/add')}
                 className="group flex items-center justify-center w-14 h-14 bg-neo-yellow border-2 border-black shadow-neo neo-press"
                 aria-label="Add entry"
               >

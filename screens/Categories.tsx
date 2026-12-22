@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { BackButton } from '../components/BackButton';
 import { DataLoadErrorBanner } from '../components/DataLoadErrorBanner';
@@ -23,8 +23,8 @@ export const Categories: React.FC = () => {
   const [icon, setIcon] = useState('');
   const [color, setColor] = useState<string | undefined>();
 
-  const list = categoriesByUse(categories, entries, kind, showArchived);
-  const archivedCount = categories.filter((c) => c.kind === kind && c.archived).length;
+  const list = useMemo(() => categoriesByUse(categories, entries, kind, showArchived), [categories, entries, kind, showArchived]);
+  const archivedCount = useMemo(() => categories.filter((c) => c.kind === kind && c.archived).length, [categories, kind]);
 
   const open = (c: Category | 'new') => {
     setEditing(c);

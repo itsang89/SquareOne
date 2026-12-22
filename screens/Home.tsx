@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Search, Settings, Users } from 'lucide-react';
 import { NeoCard } from '../components/NeoCard';
 import { DayGroups } from '../components/DayGroups';
@@ -11,7 +11,7 @@ import { TransactionSkeleton } from '../components/LoadingSkeleton';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { useSearch } from '../context/SearchContext';
-import { rangeTotals, totalOwed, weekRange } from '../utils/calculations';
+import { getTimezoneRevision, onTimezoneChange, parseIsoTime, rangeTotals, totalOwed, weekRange } from '../utils/calculations';
 import { computeTripStats, featuredTrip, tripCountdown } from '../utils/trips';
 import { latestFx } from '../utils/entryUi';
 import { IS_DEMO_MODE } from '../utils/demoSeed';
@@ -19,6 +19,11 @@ import { formatCurrency } from '../utils/formatters';
 import { hkd } from '../components/Charts/format';
 import { directionalSlide, EASE_OUT_EXPO } from '../utils/animations';
 import { useAnimations } from '../hooks/useAnimations';
+
+let shortDayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+onTimezoneChange(() => {
+  shortDayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+});
 
 const iconBtn =
   'w-12 h-12 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm neo-press-sm flex flex-col items-center justify-center gap-0.5 text-black dark:text-zinc-100';
@@ -44,19 +49,20 @@ export const Home: React.FC = () => {
   }, [pinTrip, entries, accounts]);
   const [week, setWeek] = useState(0); // 0 = this week, -1 = last week…
   const [weekDir, setWeekDir] = useState(1);
+  const [tzRev, setTzRev] = useState(() => getTimezoneRevision());
+  useEffect(() => onTimezoneChange(() => setTzRev(getTimezoneRevision())), []);
   const stepWeek = (delta: -1 | 1) => {
     setWeekDir(delta);
     setWeek((w) => w + delta);
   };
-  const range = useMemo(() => weekRange(week), [week]);
+  const range = useMemo(() => { void tzRev; return weekRange(week); }, [week, tzRev]);
   const weekEntries = useMemo(() => {
     const from = range.from.getTime(), to = range.to.getTime();
-    return entries.filter((e) => { const t = new Date(e.occurredAt).getTime(); return t >= from && t < to; });
+    return entries.filter((e) => { const t = parseIsoTime(e.occurredAt); return t >= from && t < to; });
   }, [entries, range]);
   const totals = useMemo(() => rangeTotals(weekEntries), [weekEntries]);
-  const short = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   const weekLabel = week === 0 ? 'This week' : week === -1 ? 'Last week' : `${-week} weeks ago`;
-  const weekDates = `${short(range.from)} – ${short(new Date(range.to.getTime() - 864e5))}`;
+  const weekDates = `${shortDayFmt.format(range.from)} – ${shortDayFmt.format(new Date(range.to.getTime() - 864e5))}`;
 
   const tripBudgetPct = pinStats?.budgetPct ?? null;
   const tripBarScale = tripBudgetPct !== null ? Math.min(1, Math.max(0, tripBudgetPct / 100)) : 0;
@@ -174,19 +180,16 @@ export const Home: React.FC = () => {
               <ChevronLeft size={22} />
             </button>
             <div className="text-center flex-1 overflow-hidden" aria-live="polite">
-              <AnimatePresence mode="wait" initial={false} custom={weekDir}>
-                <motion.div
-                  key={week}
-                  custom={weekDir}
-                  variants={getVariants(directionalSlide)}
-                  initial="initial"
-                  animate="animate"
-                  exit="exit"
-                >
-                  <p className="font-black uppercase text-sm leading-tight dark:text-zinc-100">{weekLabel}</p>
-                  <p className="text-xs font-medium text-gray-600 dark:text-zinc-400">{weekDates}</p>
-                </motion.div>
-              </AnimatePresence>
+              <motion.div
+                key={week}
+                custom={weekDir}
+                variants={getVariants(directionalSlide)}
+                initial="initial"
+                animate="animate"
+              >
+                <p className="font-black uppercase text-sm leading-tight dark:text-zinc-100">{weekLabel}</p>
+                <p className="text-xs font-medium text-gray-600 dark:text-zinc-400">{weekDates}</p>
+              </motion.div>
             </div>
             <button
               type="button"
@@ -216,25 +219,22 @@ export const Home: React.FC = () => {
           {loading ? (
             [1, 2, 3, 4].map((i) => <TransactionSkeleton key={i} />)
           ) : (
-            <AnimatePresence mode="wait" initial={false} custom={weekDir}>
-              <motion.div
-                key={week}
-                custom={weekDir}
-                variants={getVariants(directionalSlide)}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-              >
-                {weekEntries.length > 0 ? (
-                  <div className="space-y-5"><DayGroups entries={weekEntries} lookups={lookups} /></div>
-                ) : (
-                  <NeoCard className="text-center py-8">
-                    <p className="font-bold dark:text-zinc-100">No entries {week === 0 ? 'this week yet' : 'this week'}</p>
-                    <p className="text-sm text-gray-600 dark:text-zinc-400 mt-1">{week === 0 ? 'Tap + to log an expense.' : 'Use the arrows to check another week.'}</p>
-                  </NeoCard>
-                )}
-              </motion.div>
-            </AnimatePresence>
+            <motion.div
+              key={week}
+              custom={weekDir}
+              variants={getVariants(directionalSlide)}
+              initial="initial"
+              animate="animate"
+            >
+              {weekEntries.length > 0 ? (
+                <div className="space-y-5"><DayGroups entries={weekEntries} lookups={lookups} /></div>
+              ) : (
+                <NeoCard className="text-center py-8">
+                  <p className="font-bold dark:text-zinc-100">No entries {week === 0 ? 'this week yet' : 'this week'}</p>
+                  <p className="text-sm text-gray-600 dark:text-zinc-400 mt-1">{week === 0 ? 'Tap + to log an expense.' : 'Use the arrows to check another week.'}</p>
+                </NeoCard>
+              )}
+            </motion.div>
           )}
         </section>
       </div>

@@ -124,10 +124,14 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     Object.fromEntries((source?.shares ?? []).map((s) => [s.friendId, String(s.amount)]))
   );
 
-  const liveAccounts = accounts.filter((a) => !a.archived || a.id === source?.accountId || a.id === source?.toAccountId);
+  const liveAccounts = useMemo(
+    () => accounts.filter((a) => !a.archived || a.id === source?.accountId || a.id === source?.toAccountId),
+    [accounts, source?.accountId, source?.toAccountId]
+  );
   const hasMultiCurrencyAccounts = useMemo(() => new Set(liveAccounts.map((a) => a.currency)).size > 1, [liveAccounts]);
   const isFriendPaid = kind === 'expense' && paidByFriend;
-  const fromId = isFriendPaid ? undefined : accountId === undefined ? lastUsedAccountId(accounts, entries) : accountId ?? undefined;
+  const defaultAccountId = useMemo(() => lastUsedAccountId(accounts, entries), [accounts, entries]);
+  const fromId = isFriendPaid ? undefined : accountId === undefined ? defaultAccountId : accountId ?? undefined;
   const account = accounts.find((a) => a.id === fromId);
   // Transfers can target any other account (same-currency or cross-currency).
   const otherAccounts = liveAccounts.filter((a) => a.id !== fromId);
@@ -149,7 +153,8 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     return [...set];
   }, [account?.currency, selectedTrip?.defaultCurrency, currency]);
 
-  const lastFx = latestFx(entries, accounts)[currency];
+  const fxMap = useMemo(() => latestFx(entries, accounts), [entries, accounts]);
+  const lastFx = fxMap[currency];
   const savedFx = entry && currency === entry.currency && fromId === entry.accountId && day === localDay(entry.occurredAt)
     ? String(entry.fxRate) : undefined;
   const fxKey = entryFxKey(currency, day);
@@ -369,8 +374,17 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
     || shareIds.join(',') !== (preset.splitFriendId ?? '') || mode !== 'equal' || Object.keys(custom).length > 0
   );
   const { back, leave, confirming, keepEditing } = useDraftBack(dirty);
-  const recent = !entry && !dirty && !preset.friendId && !preset.splitFriendId && !preset.paidByFriendId && !preset.kind
-    ? recentEntryTemplates(entries) : [];
+  const categoryKind = kind === 'income' ? 'income' : 'expense';
+  const sortedCategories = useMemo(
+    () => categoriesByUse(categories, entries, categoryKind),
+    [categories, entries, categoryKind]
+  );
+  const visibleCategories = useMemo(
+    () => (category?.archived ? [...sortedCategories, category] : sortedCategories),
+    [sortedCategories, category]
+  );
+  const showRecent = !entry && !dirty && !preset.friendId && !preset.splitFriendId && !preset.paidByFriendId && !preset.kind;
+  const recent = useMemo(() => (showRecent ? recentEntryTemplates(entries) : []), [showRecent, entries]);
   const repeat = (source: Entry, replace = false) => void nav('/add', { replace, state: { templateId: source.id } });
 
   const save = async () => {
@@ -639,7 +653,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
           <div>
             <FieldLabel>Category</FieldLabel>
             <CategoryGrid
-              categories={categoriesByUse(categories, entries, kind === 'income' ? 'income' : 'expense').concat(category?.archived ? [category] : [])}
+              categories={visibleCategories}
               selectedId={category?.id}
               onSelect={setCategoryId}
               onCreate={createCategory}

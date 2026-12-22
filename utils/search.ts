@@ -12,21 +12,47 @@ export interface SearchLookups {
   trips?: Trip[];
 }
 
+const lowerNameMapCache = new WeakMap<readonly { id: string; name: string }[], Map<string, string>>();
+function lowerNameMap(list: readonly { id: string; name: string }[] | undefined): Map<string, string> | undefined {
+  if (!list || list.length === 0) return undefined;
+  let map = lowerNameMapCache.get(list);
+  if (!map) {
+    map = new Map();
+    for (const x of list) map.set(x.id, x.name.toLowerCase());
+    lowerNameMapCache.set(list, map);
+  }
+  return map;
+}
+
 /** Whether an entry matches a **lowercased** query: title, note, amount, category, account, trip or friend names. */
-export function matchesEntryQuery(e: Entry, q: string, { friends, categories, accounts, trips = [] }: SearchLookups): boolean {
-  const name = (list: { id: string; name: string }[], id?: string) => list.find((x) => x.id === id)?.name ?? '';
-  const friendIds = [e.friendId, ...e.shares.map((s) => s.friendId)];
-  const hay = [
-    e.title, e.note ?? '', String(e.amount), e.currency, name(categories, e.categoryId),
-    name(accounts, e.accountId), name(accounts, e.toAccountId), name(trips, e.tripId),
-    ...friendIds.map((id) => name(friends, id ?? undefined)),
-  ].join('\n').toLowerCase();
-  return hay.includes(q);
+export function matchesEntryQuery(e: Entry, q: string, { friends, categories, accounts, trips }: SearchLookups): boolean {
+  if (!q) return true;
+  if (e.title && e.title.toLowerCase().includes(q)) return true;
+  if (e.note && e.note.toLowerCase().includes(q)) return true;
+  if (String(e.amount).includes(q)) return true;
+  if (e.currency.toLowerCase().includes(q)) return true;
+  if (e.categoryId && lowerNameMap(categories)?.get(e.categoryId)?.includes(q)) return true;
+  const accNames = lowerNameMap(accounts);
+  if (e.accountId && accNames?.get(e.accountId)?.includes(q)) return true;
+  if (e.toAccountId && accNames?.get(e.toAccountId)?.includes(q)) return true;
+  if (e.tripId && lowerNameMap(trips)?.get(e.tripId)?.includes(q)) return true;
+  if (e.friendId || e.shares.length > 0) {
+    const fNames = lowerNameMap(friends);
+    if (e.friendId && fNames?.get(e.friendId)?.includes(q)) return true;
+    for (const s of e.shares) {
+      if (fNames?.get(s.friendId)?.includes(q)) return true;
+    }
+  }
+  return false;
 }
 
 export function filterFriendsByQuery(friends: Friend[], queryLower: string): Friend[] {
   if (!queryLower.trim()) return friends;
-  return friends.filter((f) => f.name.toLowerCase().includes(queryLower));
+  const out: Friend[] = [];
+  for (const f of friends) {
+    if (f.name.toLowerCase().includes(queryLower)) out.push(f);
+  }
+  return out;
 }
 
 const FRIEND_LIMIT = 12;
@@ -39,8 +65,19 @@ export function searchAll(
 ): { friends: Friend[]; entries: Entry[] } {
   const q = normalizeSearchQuery(rawQuery);
   if (!q) return { friends: [], entries: [] };
-  return {
-    friends: filterFriendsByQuery(lookups.friends, q).slice(0, FRIEND_LIMIT),
-    entries: entries.filter((e) => matchesEntryQuery(e, q, lookups)).slice(0, ENTRY_LIMIT),
-  };
+  const matchedFriends: Friend[] = [];
+  for (const f of lookups.friends) {
+    if (f.name.toLowerCase().includes(q)) {
+      matchedFriends.push(f);
+      if (matchedFriends.length >= FRIEND_LIMIT) break;
+    }
+  }
+  const matchedEntries: Entry[] = [];
+  for (const e of entries) {
+    if (matchesEntryQuery(e, q, lookups)) {
+      matchedEntries.push(e);
+      if (matchedEntries.length >= ENTRY_LIMIT) break;
+    }
+  }
+  return { friends: matchedFriends, entries: matchedEntries };
 }

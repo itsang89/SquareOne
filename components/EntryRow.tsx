@@ -1,16 +1,17 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import type { Entry } from '../types';
-import { entryView, type Lookups } from '../utils/entryUi';
+import { entryView, indexById, type Lookups } from '../utils/entryUi';
 import { CategoryTile } from './CategoryTile';
 import { formatCurrency } from '../utils/formatters';
 
 /** One entry in a list. Tap opens the edit screen. `forFriend` shows the friend's side of it. */
-export const EntryRow: React.FC<{ entry: Entry; lookups: Lookups; forFriend?: string }> = ({ entry, lookups, forFriend }) => {
+export const EntryRow: React.FC<{ entry: Entry; lookups: Lookups; forFriend?: string }> = React.memo(({ entry, lookups, forFriend }) => {
   const v = entryView(entry, lookups, forFriend);
   const tone = v.tone === 'in' ? 'text-neo-greenDark' : v.tone === 'out' ? 'text-neo-ink dark:text-zinc-100' : 'text-gray-600 dark:text-zinc-400';
   // Split expenses list each friend's share under the row.
   const shares = !forFriend && entry.kind === 'expense' ? entry.shares : [];
+  const friendMap = shares.length > 0 ? indexById(lookups.friends) : undefined;
   return (
     <Link
       to={`/entry/${entry.id}`}
@@ -50,7 +51,7 @@ export const EntryRow: React.FC<{ entry: Entry; lookups: Lookups; forFriend?: st
           {shares.map((s) => (
             <span key={s.friendId} className="flex justify-between gap-2 text-xs font-bold">
               <span className="truncate text-gray-600 dark:text-zinc-400">
-                {lookups.friends.find((f) => f.id === s.friendId)?.name ?? 'Friend'} owes you
+                {friendMap?.get(s.friendId)?.name ?? 'Friend'} owes you
               </span>
               <span className="tabular-nums text-neo-greenDark shrink-0">{formatCurrency(s.amount, entry.currency)}</span>
             </span>
@@ -59,4 +60,5 @@ export const EntryRow: React.FC<{ entry: Entry; lookups: Lookups; forFriend?: st
       )}
     </Link>
   );
-};
+});
+EntryRow.displayName = 'EntryRow';

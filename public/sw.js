@@ -1,4 +1,4 @@
-/* global self, caches, fetch, URL */
+/* global self, caches, fetch, URL, Response */
 // Offline app shell. Registered with ?v=<entry chunk path>, so every deploy installs a fresh copy.
 // Pages: network first, cached copy when offline. Hashed assets and fonts: cache first.
 // Supabase and other cross-origin calls are never touched.
@@ -8,20 +8,33 @@ const CACHE = `squareone-${VERSION}`;
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    // Precache every built file (incl. lazy screens) so any screen opens offline.
-    const manifest = await (await fetch('/asset-manifest.json', { cache: 'no-store' })).json();
-    const files = new Set(['/']);
+    // Precache the shell + every built file for this VERSION only, so a mid-deploy fetch can never mix builds.
+    const [manifestRes, shellRes] = await Promise.all([
+      fetch('/asset-manifest.json', { cache: 'no-store' }),
+      fetch('/', { cache: 'no-store' }),
+    ]);
+    if (!manifestRes.ok || !shellRes.ok) throw new Error('Install fetch failed');
+    const [manifest, shellHtml] = await Promise.all([manifestRes.json(), shellRes.clone().text()]);
+    const files = new Set();
     for (const chunk of Object.values(manifest)) {
       [chunk.file, ...(chunk.css ?? []), ...(chunk.assets ?? [])].forEach((f) => files.add(`/${f}`));
     }
+    const versionPath = VERSION.startsWith('/') ? VERSION : `/${VERSION}`;
+    if (VERSION !== 'dev' && (!files.has(versionPath) || !shellHtml.includes(versionPath))) {
+      throw new Error('Build mismatch during SW install');
+    }
     await cache.addAll([...files]);
+    await cache.put('/', shellRes);
     await self.skipWaiting();
   })());
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    for (const name of await caches.keys()) if (name !== CACHE) await caches.delete(name);
+    // Keep the single previous build cache so already-open tabs can still load its immutable lazy chunks.
+    const names = (await caches.keys()).filter((n) => n !== CACHE && n.startsWith('squareone-'));
+    const toDelete = names.length > 1 ? names.slice(0, -1) : [];
+    await Promise.all(toDelete.map((name) => caches.delete(name)));
     await self.clients.claim();
   })());
 });
@@ -34,15 +47,29 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin && !font) return;
 
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then(async (res) => {
-          // Only a good page replaces the cached shell; on a 5xx serve the shell we have.
-          if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('/', copy)); return res; }
-          return (await caches.match('/', { ignoreVary: true })) ?? res;
-        })
-        .catch(() => caches.match('/', { ignoreVary: true })),
-    );
+    // Network-first keeps each version's HTML paired with its precached JS chunks;
+    // only refresh CACHE's '/' when the HTML actually references this worker's VERSION entry chunk.
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      try {
+        const res = await fetch(request);
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('text/html')) {
+          const copy = res.clone();
+          event.waitUntil((async () => {
+            const html = await copy.clone().text();
+            const versionPath = VERSION.startsWith('/') ? VERSION : `/${VERSION}`;
+            if (VERSION === 'dev' || html.includes(versionPath)) {
+              await cache.put('/', copy);
+            }
+          })());
+          return res;
+        }
+        return (await cache.match('/', { ignoreVary: true })) ?? res;
+      } catch {
+        return (await cache.match('/', { ignoreVary: true })) ?? new Response('Offline', { status: 503 });
+      }
+    })());
     return;
   }
 

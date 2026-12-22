@@ -13,23 +13,24 @@ import { FullPageLoading } from './components/LoadingSpinner';
 import { OfflineBanner } from './components/OfflineBanner';
 import { EASE_OUT_EXPO } from './utils/animations';
 import { useAnimations } from './hooks/useAnimations';
+import { prefetchCoreRoutes, routeLoaders } from './utils/routes';
 
 // Route-level code splitting — each screen is a separate JS chunk loaded on demand.
-const Login = lazy(() => import('./screens/Login').then(m => ({ default: m.Login })));
-const Home = lazy(() => import('./screens/Home').then(m => ({ default: m.Home })));
-const Friends = lazy(() => import('./screens/Friends').then(m => ({ default: m.Friends })));
-const FriendDetail = lazy(() => import('./screens/FriendDetail').then(m => ({ default: m.FriendDetail })));
-const AddEntry = lazy(() => import('./screens/AddEntry').then(m => ({ default: m.AddEntry })));
-const Ledger = lazy(() => import('./screens/Ledger').then(m => ({ default: m.Ledger })));
-const Wallet = lazy(() => import('./screens/Wallet').then(m => ({ default: m.Wallet })));
-const Charts = lazy(() => import('./screens/Charts').then(m => ({ default: m.Charts })));
-const Categories = lazy(() => import('./screens/Categories').then(m => ({ default: m.Categories })));
-const Trips = lazy(() => import('./screens/Trips').then(m => ({ default: m.Trips })));
-const Subscriptions = lazy(() => import('./screens/Subscriptions').then(m => ({ default: m.Subscriptions })));
-const Profile = lazy(() => import('./screens/Profile').then(m => ({ default: m.Profile })));
-const AgentAccess = lazy(() => import('./screens/AgentAccess').then(m => ({ default: m.AgentAccess })));
-const ImportMoneyPlus = lazy(() => import('./screens/ImportMoneyPlus').then(m => ({ default: m.ImportMoneyPlus })));
-const ConnectAgent = lazy(() => import('./screens/ConnectAgent').then(m => ({ default: m.ConnectAgent })));
+const Login = lazy(() => routeLoaders['/login']().then(m => ({ default: m.Login })));
+const Home = lazy(() => routeLoaders['/dashboard']().then(m => ({ default: m.Home })));
+const Friends = lazy(() => routeLoaders['/friends']().then(m => ({ default: m.Friends })));
+const FriendDetail = lazy(() => routeLoaders['/friends/:id']().then(m => ({ default: m.FriendDetail })));
+const AddEntry = lazy(() => routeLoaders['/add']().then(m => ({ default: m.AddEntry })));
+const Ledger = lazy(() => routeLoaders['/ledger']().then(m => ({ default: m.Ledger })));
+const Wallet = lazy(() => routeLoaders['/wallet']().then(m => ({ default: m.Wallet })));
+const Charts = lazy(() => routeLoaders['/charts']().then(m => ({ default: m.Charts })));
+const Categories = lazy(() => routeLoaders['/settings/categories']().then(m => ({ default: m.Categories })));
+const Trips = lazy(() => routeLoaders['/trips']().then(m => ({ default: m.Trips })));
+const Subscriptions = lazy(() => routeLoaders['/settings/subscriptions']().then(m => ({ default: m.Subscriptions })));
+const Profile = lazy(() => routeLoaders['/profile']().then(m => ({ default: m.Profile })));
+const AgentAccess = lazy(() => routeLoaders['/profile/agent-access']().then(m => ({ default: m.AgentAccess })));
+const ImportMoneyPlus = lazy(() => routeLoaders['/profile/import']().then(m => ({ default: m.ImportMoneyPlus })));
+const ConnectAgent = lazy(() => routeLoaders['/connect-agent']().then(m => ({ default: m.ConnectAgent })));
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -56,6 +57,10 @@ const AppContent: React.FC = () => {
   const location = useLocation();
   const navType = useNavigationType();
   const { prefersReducedMotion } = useAnimations();
+
+  useEffect(() => {
+    if (user) prefetchCoreRoutes();
+  }, [user]);
 
   // Save scroll per history entry so Back (POP) restores exact scroll position, while forward screen switches start at top.
   const scrollMapRef = useRef(new Map<string, number>());
@@ -243,19 +248,25 @@ const AppContent: React.FC = () => {
   );
 };
 
+/** Remount AppProvider whenever the authenticated user changes so in-flight state never leaks across accounts. */
+const UserScopedAppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
+  return <AppProvider key={user?.id ?? 'anon'}>{children}</AppProvider>;
+};
+
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <HashRouter>
         <ToastProvider>
           <AuthProvider>
-            <AppProvider>
+            <UserScopedAppProvider>
               <SearchProvider>
                 <ErrorBoundary>
                   <AppContent />
                 </ErrorBoundary>
               </SearchProvider>
-            </AppProvider>
+            </UserScopedAppProvider>
           </AuthProvider>
         </ToastProvider>
       </HashRouter>

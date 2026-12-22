@@ -113,3 +113,18 @@ describe('latestFx unset rates', () => {
     expect(latestFx([{ ...base, id: 'a', fxRate: 1 }, { ...base, id: 'b', fxRate: 10.12 }]).GBP).toBe(10.12);
   });
 });
+
+describe('latestFx and subscriptions', () => {
+  const own = e({ id: 'own', currency: 'GBP', fxRate: 10, occurredAt: '2026-11-01T10:00:00Z' });
+  const posted = e({ id: 'sub', currency: 'GBP', fxRate: 9, subscriptionId: 's1' });
+  it('ignores a newer subscription rate when you booked one yourself', () => {
+    expect(latestFx([posted, own]).GBP).toBe(10);
+    expect(latestFx([posted]).GBP).toBe(9);
+  });
+  it('prefers a bank-implied rate, even if the posted entry stores a billed amount', () => {
+    const gbp: Account = { id: 'g', name: 'Monzo', currency: 'GBP', archived: false, sort: 0 };
+    const billed = { ...posted, accountId: 'g', accountAmount: 100 };
+    const online = e({ id: 'o', amount: 110, accountId: 'g', accountAmount: 10, occurredAt: '2026-11-01T10:00:00Z' });
+    expect(latestFx([billed, online], [gbp]).GBP).toBe(11);
+  });
+});

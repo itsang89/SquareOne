@@ -31,21 +31,27 @@ export function lastUsedAccountId(accounts: Account[], entries: Entry[]): string
 
 /**
  * Latest fx rate to HKD per currency, from newest entries. A currency nothing was booked in yet (e.g. only an
- * HKD → GBP top-up) falls back to the newest rate implied by the bank amounts. Mirrors agent_fx_rate in SQL.
+ * HKD → GBP top-up) falls back to the newest rate implied by the bank amounts, then to a posted subscription's.
+ * Mirrors agent_fx_rate in SQL.
  */
 export function latestFx(entries: Entry[], accounts: Account[] = []): Record<string, number> {
   const fx: Record<string, number> = {};
-  // A foreign rate of 1 is an unset one (old recurring rules posted that way), never a booked rate.
-  for (const e of entries) if (!(e.currency in fx) && (e.currency === 'HKD' || e.fxRate !== 1)) fx[e.currency] = e.fxRate;
+  const book = (e: Entry) => {
+    // A foreign rate of 1 is an unset one (old recurring rules posted that way), never a booked rate.
+    if (!(e.currency in fx) && (e.currency === 'HKD' || e.fxRate !== 1)) fx[e.currency] = e.fxRate;
+  };
+  for (const e of entries) if (!e.subscriptionId) book(e);
   const currencyOf = new Map(accounts.map((a) => [a.id, a.currency]));
   for (const e of entries) {
     for (const [id, amount] of [[e.accountId, e.accountAmount], [e.toAccountId, e.toAmount]] as const) {
       const c = id ? currencyOf.get(id) : undefined;
-      if (!c || c === 'HKD' || !amount || c in fx) continue;
+      if (!c || c === 'HKD' || c === e.currency || !amount || c in fx) continue;
       const rate = exactRate(e.amount, e.fxRate, amount);
       if (rate > 0) fx[c] = rate;
     }
   }
+  // Last resort: a posted subscription carries the rate saved on its rule, which may be old.
+  for (const e of entries) book(e);
   return fx;
 }
 

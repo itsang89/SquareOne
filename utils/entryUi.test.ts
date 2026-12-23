@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categoriesByUse, dayToIso, entryView, lastUsedAccountId, latestFx, splitEqual, tooSmallToSplit } from './entryUi';
+import { categoriesByUse, dayToIso, entryView, firstWholeDays, lastUsedAccountId, latestFx, splitEqual, tooSmallToSplit } from './entryUi';
 import { localDay } from './calculations';
 import type { Account, Category, Entry, Friend } from '../types';
 
@@ -21,6 +21,17 @@ describe('entryUi', () => {
   it('orders active categories by use, then sort', () => {
     const list = categoriesByUse(categories, [e({ categoryId: 'c2' }), e({ categoryId: 'c2' }), e({ categoryId: 'c1' })], 'expense');
     expect(list.map((c) => c.id)).toEqual(['c2', 'c1']);
+  });
+
+  it('never cuts a day in half, so its day total is complete', () => {
+    const on = (day: string, id: string) => e({ id, occurredAt: dayToIso(day) });
+    const list = [on('2026-11-20', '1'), on('2026-11-19', '2'), on('2026-11-19', '3'), on('2026-11-19', '4'), on('2026-11-18', '5')];
+    const ids = (limit: number) => firstWholeDays(list, limit).map((x) => x.id).join('');
+    expect(ids(2)).toBe('1234'); // cut mid-day: finish the day
+    expect(ids(1)).toBe('1'); // cut between days: nothing extra
+    expect(ids(4)).toBe('1234');
+    expect(ids(99)).toBe('12345');
+    expect(firstWholeDays([], 2)).toEqual([]);
   });
 
   it('defaults to the newest entry\'s active account, else the first active one', () => {

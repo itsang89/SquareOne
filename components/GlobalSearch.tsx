@@ -41,7 +41,7 @@ export const GlobalSearch: React.FC = () => {
 };
 
 const GlobalSearchDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const { friends, entries, accounts, categories } = useAppContext();
+  const { friends, entries, accounts, categories, trips } = useAppContext();
   const navigate = useNavigate();
   const { getVariants } = useAnimations();
   const titleId = useId();
@@ -66,7 +66,7 @@ const GlobalSearchDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     onClose();
   }, [onClose]);
 
-  const lookups = useMemo(() => ({ friends, accounts, categories }), [friends, accounts, categories]);
+  const lookups = useMemo(() => ({ friends, accounts, categories, trips }), [friends, accounts, categories, trips]);
 
   const { friendMatches, txMatches } = useMemo(() => {
     const { friends: f, entries: tx } = searchAll(lookups, entries, debounced);

@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Search, SlidersHorizontal, X } from 'lucide-react';
@@ -8,8 +8,8 @@ import { DataLoadErrorBanner } from '../components/DataLoadErrorBanner';
 import { TransactionSkeleton } from '../components/LoadingSkeleton';
 import { SELECT_CLASS } from '../components/Chip';
 import { useAppContext } from '../context/AppContext';
-import { localMonth, rangeTotals, monthRange } from '../utils/calculations';
-import { indexById, KIND_LABEL } from '../utils/entryUi';
+import { getTimezoneRevision, localMonth, monthRange, onTimezoneChange, rangeTotals } from '../utils/calculations';
+import { firstWholeDays, indexById, KIND_LABEL } from '../utils/entryUi';
 import { matchesEntryQuery, normalizeSearchQuery } from '../utils/search';
 import { categoryStyle } from '../utils/categoryStyle';
 import { collapsiblePanel, directionalSlide, springs } from '../utils/animations';
@@ -35,6 +35,8 @@ export const Ledger: React.FC = () => {
   const [showFilters, setShowFilters] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const [monthDir, setMonthDir] = useState(1);
+  const [tzRev, setTzRev] = useState(() => getTimezoneRevision());
+  useEffect(() => onTimezoneChange(() => setTzRev(getTimezoneRevision())), []);
   const { getVariants, getTransition, prefersReducedMotion } = useAnimations();
 
   const q = params.get('q') ?? '';
@@ -62,6 +64,7 @@ export const Ledger: React.FC = () => {
   const lookups = useMemo(() => ({ accounts, categories, friends, trips }), [accounts, categories, friends, trips]);
 
   const filtered = useMemo(() => {
+    void tzRev; // months and the page's day cut depend on the local timezone
     const nq = normalizeSearchQuery(deferredQ);
     return entries.filter((e) => {
       if (month !== 'all' && localMonth(e.occurredAt) !== month) return false;
@@ -74,7 +77,9 @@ export const Ledger: React.FC = () => {
       if (trip && trip !== 'normal' && trip !== 'trips' && e.tripId !== trip) return false;
       return !nq || matchesEntryQuery(e, nq, lookups);
     });
-  }, [entries, deferredQ, month, kind, category, account, friend, trip, lookups]);
+  }, [entries, deferredQ, month, kind, category, account, friend, trip, lookups, tzRev]);
+
+  const visible = useMemo(() => firstWholeDays(filtered, limit), [filtered, limit]);
 
   const totals = useMemo(() => {
     if (month === 'all') return rangeTotals(filtered);
@@ -284,11 +289,11 @@ export const Ledger: React.FC = () => {
             )}
           </div>
         ) : (
-          <DayGroups entries={filtered.slice(0, limit)} lookups={lookups} />
+          <DayGroups entries={visible} lookups={lookups} />
         )}
-        {filtered.length > limit && (
-          <button type="button" onClick={() => setLimit((l) => l + PAGE)} className="w-full py-3 border-2 border-black bg-white dark:bg-zinc-900 font-black uppercase text-sm shadow-neo-sm neo-press-sm dark:text-zinc-100">
-            Show more ({filtered.length - limit})
+        {filtered.length > visible.length && (
+          <button type="button" onClick={() => setLimit(visible.length + PAGE)} className="w-full py-3 border-2 border-black bg-white dark:bg-zinc-900 font-black uppercase text-sm shadow-neo-sm neo-press-sm dark:text-zinc-100">
+            Show more ({filtered.length - visible.length})
           </button>
         )}
       </main>

@@ -24,6 +24,16 @@ describe('search', () => {
     }
     expect(matchesEntryQuery(dinner, 'sam', lookups)).toBe(false);
   });
+  it('matches an amount typed the way the list shows it', () => {
+    const rent: Entry = { ...dinner, id: 'e2', title: 'Rent', note: undefined, amount: 1234.5, shares: [] };
+    for (const q of ['42.50', 'HK$42.50', '$42.5']) {
+      expect(searchAll(lookups, [dinner, rent], q).entries.map((e) => e.id), q).toEqual(['e1']);
+    }
+    for (const q of ['1234.5', '1234.50', '1,234', '1,234.50', 'HK$1,234.50']) {
+      expect(searchAll(lookups, [dinner, rent], q).entries.map((e) => e.id), q).toEqual(['e2']);
+    }
+    expect(searchAll(lookups, [dinner, rent], '42.51').entries).toEqual([]);
+  });
   it('filters friends', () => expect(filterFriendsByQuery(friends, 'sam').map((f) => f.id)).toEqual(['f2']));
   it('returns nothing for a blank query', () => {
     expect(searchAll(lookups, [dinner], '  ')).toEqual({ friends: [], entries: [] });

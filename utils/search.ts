@@ -1,4 +1,5 @@
 import type { Account, Category, Entry, Friend, Trip } from '../types';
+import { formatCurrency } from './formatters';
 
 /** Lowercase query string (trimmed). */
 export function normalizeSearchQuery(raw: string): string {
@@ -24,12 +25,16 @@ function lowerNameMap(list: readonly { id: string; name: string }[] | undefined)
   return map;
 }
 
+/** Amount as typed (1234.5, 1234.50) or as lists show it (HK$1,234.50). Without a digit it's not an amount search. */
+const matchesAmount = (e: Entry, q: string): boolean =>
+  /\d/.test(q) && (e.amount.toFixed(2).includes(q) || formatCurrency(e.amount, e.currency).toLowerCase().includes(q));
+
 /** Whether an entry matches a **lowercased** query: title, note, amount, category, account, trip or friend names. */
 export function matchesEntryQuery(e: Entry, q: string, { friends, categories, accounts, trips }: SearchLookups): boolean {
   if (!q) return true;
   if (e.title && e.title.toLowerCase().includes(q)) return true;
   if (e.note && e.note.toLowerCase().includes(q)) return true;
-  if (String(e.amount).includes(q)) return true;
+  if (matchesAmount(e, q)) return true;
   if (e.currency.toLowerCase().includes(q)) return true;
   if (e.categoryId && lowerNameMap(categories)?.get(e.categoryId)?.includes(q)) return true;
   const accNames = lowerNameMap(accounts);

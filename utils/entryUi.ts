@@ -120,6 +120,13 @@ export const dayLabel = (day: string): string => {
   return label;
 };
 
+/** The first `limit` entries (newest first), plus the rest of the last day so its day total is complete. */
+export function firstWholeDays(entries: Entry[], limit: number): Entry[] {
+  let end = Math.min(limit, entries.length);
+  while (end > 0 && end < entries.length && localDay(entries[end].occurredAt) === localDay(entries[end - 1].occurredAt)) end++;
+  return entries.slice(0, end);
+}
+
 /** O(1) id lookup map cached per array identity via WeakMap. */
 const idMapCache = new WeakMap<readonly { id: string }[], Map<string, { id: string }>>();
 export function indexById<T extends { id: string }>(list: readonly T[]): Map<string, T> {

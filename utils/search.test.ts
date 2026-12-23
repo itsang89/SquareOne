@@ -10,6 +10,7 @@ const lookups = {
   friends,
   categories: [{ id: 'c1', name: 'Dining', kind: 'expense' as const, archived: false, sort: 0 }],
   accounts: [{ id: 'a1', name: 'Octopus', currency: 'HKD', archived: false, sort: 0 }],
+  trips: [{ id: 't1', name: 'Japan 2026', defaultCurrency: 'JPY', archived: false }],
 };
 const dinner: Entry = {
   id: 'e1', kind: 'expense', occurredAt: new Date().toISOString(), title: 'Dinner', note: 'ramen', amount: 42.5,
@@ -41,6 +42,9 @@ describe('search', () => {
     }
     expect(searchAll(lookups, [dinner, chf], 'CHF 42.50').entries.map((e) => e.id)).toEqual(['e3']);
     expect(searchAll(lookups, [chf], '22.50').entries).toEqual([]);
+  });
+  it('finds entries by trip name', () => {
+    expect(searchAll(lookups, [{ ...dinner, tripId: 't1' }, dinner], 'japan').entries).toHaveLength(1);
   });
   it('filters friends', () => expect(filterFriendsByQuery(friends, 'sam').map((f) => f.id)).toEqual(['f2']));
   it('returns nothing for a blank query', () => {

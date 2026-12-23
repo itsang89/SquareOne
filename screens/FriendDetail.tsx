@@ -16,7 +16,7 @@ import { matchesEntryQuery } from '../utils/search';
 export const FriendDetail: React.FC = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { entries, accounts, categories, friends, getFriendById, updateFriend, deleteFriend, isProcessing } = useAppContext();
+  const { entries, accounts, categories, friends, trips, getFriendById, updateFriend, deleteFriend, isProcessing } = useAppContext();
   const { success, error: showError } = useToast();
   
   const friend = id ? getFriendById(id) : undefined;
@@ -25,7 +25,7 @@ export const FriendDetail: React.FC = () => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
-  const lookups = useMemo(() => ({ accounts, categories, friends }), [accounts, categories, friends]);
+  const lookups = useMemo(() => ({ accounts, categories, friends, trips }), [accounts, categories, friends, trips]);
   const friendEntries = useMemo(
     () => (friend ? entries.filter((e) => e.friendId === friend.id || e.shares.some((s) => s.friendId === friend.id)) : []),
     [entries, friend]

@@ -11,7 +11,7 @@ export interface SearchLookups {
   friends: Friend[];
   categories: Category[];
   accounts: Account[];
-  trips?: Trip[];
+  trips: Trip[];
 }
 
 const lowerNameMapCache = new WeakMap<readonly { id: string; name: string }[], Map<string, string>>();

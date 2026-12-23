@@ -1,4 +1,5 @@
 import type { Account, Category, Entry, Friend, Trip } from '../types';
+import { myShare } from './calculations';
 import { formatCurrency } from './formatters';
 
 /** Lowercase query string (trimmed). */
@@ -25,9 +26,18 @@ function lowerNameMap(list: readonly { id: string; name: string }[] | undefined)
   return map;
 }
 
-/** Amount as typed (1234.5, 1234.50) or as lists show it (HK$1,234.50). Without a digit it's not an amount search. */
-const matchesAmount = (e: Entry, q: string): boolean =>
-  /\d/.test(q) && (e.amount.toFixed(2).includes(q) || formatCurrency(e.amount, e.currency).toLowerCase().includes(q));
+/**
+ * The total, my share or a friend's share (in the entry's currency), typed plainly (1234.5, 1234.50) or as shown
+ * (-HK$1,234.50). Without a digit it's not an amount search.
+ */
+function matchesAmount(e: Entry, q: string): boolean {
+  if (!/\d/.test(q)) return false;
+  const typed = q.replace(/^[+-]/, '').replace(/\s/g, ' ');
+  // Intl puts a non-breaking space in "CHF 42.50".
+  const hit = (n: number) => n > 0 && (n.toFixed(2).includes(typed)
+    || formatCurrency(n, e.currency).toLowerCase().replace(/\s/g, ' ').includes(typed));
+  return hit(e.amount) || (e.shares.length > 0 && (hit(myShare(e)) || e.shares.some((s) => hit(s.amount))));
+}
 
 /** Whether an entry matches a **lowercased** query: title, note, amount, category, account, trip or friend names. */
 export function matchesEntryQuery(e: Entry, q: string, { friends, categories, accounts, trips }: SearchLookups): boolean {

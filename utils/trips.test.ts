@@ -78,10 +78,25 @@ describe('trips utilities', () => {
     expect(otherTripsTotalHkd(exeter.id, entries)).toBe(850);
   });
 
-  it('prefers active trip for featuredTrip, falling back to first non-archived', () => {
+  it('prefers active trip for featuredTrip, falling back to a non-archived one', () => {
     expect(featuredTrip([exeter, paris], paris.id)?.id).toBe(paris.id);
-    expect(featuredTrip([exeter, paris], null)?.id).toBe(exeter.id);
-    expect(featuredTrip([{ ...exeter, archived: true }, paris], exeter.id)?.id).toBe(paris.id);
+    expect(featuredTrip([exeter, paris], null, '2026-12-24')?.id).toBe(exeter.id);
+    expect(featuredTrip([{ ...exeter, archived: true }, paris], exeter.id, '2026-12-24')?.id).toBe(paris.id);
+  });
+
+  it('features the nearest trip by date, not the newest created', () => {
+    // AppContext lists trips newest-created first; Paris was added after Exeter.
+    const list = [paris, exeter];
+    const pick = (trips: Trip[], today: string) => featuredTrip(trips, null, today)?.id;
+    expect(pick(list, '2026-12-24')).toBe(exeter.id); // both upcoming: soonest start
+    expect(pick(list, '2027-02-01')).toBe(exeter.id); // ongoing beats upcoming
+    const ended = { ...paris, id: 'ended', startDate: '2026-12-01', endDate: '2026-12-20' };
+    const older = { ...paris, id: 'older', startDate: '2026-08-01', endDate: '2026-08-05' };
+    const undated = { ...paris, id: 'undated', startDate: undefined, endDate: undefined };
+    expect(pick([ended, undated, exeter], '2026-12-24')).toBe(exeter.id); // upcoming beats undated and ended
+    expect(pick([ended, undated], '2026-12-24')).toBe('undated');
+    expect(pick([older, ended], '2026-12-24')).toBe('ended'); // all over: most recent
+    expect(pick([paris, exeter], '2027-04-03')).toBe(paris.id); // both ongoing: list order
   });
 });
 

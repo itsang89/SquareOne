@@ -38,7 +38,7 @@ export const Home: React.FC = () => {
   const owed = useMemo(() => totalOwed(entries), [entries]);
   const owingFriendsCount = useMemo(() => friends.filter((f) => f.balance > 0).length, [friends]);
   const lookups = useMemo(() => ({ accounts, categories, friends, trips }), [accounts, categories, friends, trips]);
-  const pinTrip = useMemo(() => featuredTrip(trips, activeTripId), [trips, activeTripId]);
+  const pinTrip = featuredTrip(trips, activeTripId); // not memoized: depends on today's date
   const pinStats = useMemo(() => (pinTrip ? computeTripStats(pinTrip, entries) : null), [pinTrip, entries]);
   // "Starts in 18 days · £1.00 = HK$10.12"
   const pinStatus = useMemo(() => {

@@ -28,7 +28,8 @@ export const MonthSummary: React.FC = () => {
     () => trips.some((t) => !t.archived) || entries.some((e) => Boolean(e.tripId)),
     [trips, entries]
   );
-  const pin = useMemo(() => featuredTrip(trips, activeTripId), [trips, activeTripId]);
+  const pin = featuredTrip(trips, activeTripId); // not memoized: depends on today's date
+  const midTarget: SpendScope = pin ? pin.id : 'trips';
 
   const [scope, setScopeState] = useState<SpendScope>(() => localStorage.getItem(SCOPE_KEY) || 'normal');
   const setScope = (next: SpendScope) => {
@@ -36,12 +37,13 @@ export const MonthSummary: React.FC = () => {
     try { localStorage.setItem(SCOPE_KEY, next); } catch { /* ignore */ }
   };
 
-  // Resolve scope: if no trips exist yet, show all; if stored trip was deleted, fall back to normal.
+  // Resolve scope: if no trips exist yet, show all; a stored trip means the trip tab (whichever
+  // trip it shows now); if stored trip was deleted, fall back to normal.
   const effectiveScope: SpendScope = !hasTrips
     ? 'all'
-    : scope === 'normal' || scope === 'all' || scope === 'trips'
+    : scope === 'normal' || scope === 'all'
       ? scope
-      : trips.some((t) => t.id === scope) ? scope : 'normal';
+      : scope === 'trips' || trips.some((t) => t.id === scope) ? midTarget : 'normal';
 
   const [tzRev, setTzRev] = useState(() => getTimezoneRevision());
   useEffect(() => onTimezoneChange(() => setTzRev(getTimezoneRevision())), []);
@@ -74,7 +76,6 @@ export const MonthSummary: React.FC = () => {
   const topMax = top[0]?.total || 1;
   const label = 'text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-zinc-400';
 
-  const midTarget: SpendScope = pin ? pin.id : 'trips';
   const midLabel = pin ? `${pin.icon ? `${pin.icon} ` : ''}${pin.name}` : 'Trips';
   const spentCaption =
     effectiveScope === 'normal' && hasTrips ? 'You spent (excl. trips)'

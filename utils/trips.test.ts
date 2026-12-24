@@ -80,8 +80,8 @@ describe('trips utilities', () => {
 
   it('prefers active trip for featuredTrip, falling back to a non-archived one', () => {
     expect(featuredTrip([exeter, paris], paris.id)?.id).toBe(paris.id);
-    expect(featuredTrip([exeter, paris], null)?.id).toBe(exeter.id);
-    expect(featuredTrip([{ ...exeter, archived: true }, paris], exeter.id)?.id).toBe(paris.id);
+    expect(featuredTrip([exeter, paris], null, '2026-12-24')?.id).toBe(exeter.id);
+    expect(featuredTrip([{ ...exeter, archived: true }, paris], exeter.id, '2026-12-24')?.id).toBe(paris.id);
   });
 
   it('features the nearest trip by date, not the newest created', () => {

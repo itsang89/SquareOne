@@ -165,15 +165,25 @@ export function otherTripsTotalHkd(excludeTripId: string, entries: Entry[]): num
   return round2(sum);
 }
 
-/** Pick the featured trip to show on Home: active trip first, else nearest non-archived trip. */
-export function featuredTrip(trips: Trip[], activeTripId: string | null): Trip | undefined {
+/** Pick the featured trip: active trip first, else nearest non-archived trip
+ *  (ongoing, then soonest upcoming, then undated, then most recently ended; ties keep list order). */
+export function featuredTrip(
+  trips: Trip[],
+  activeTripId: string | null,
+  today = localDay(new Date().toISOString())
+): Trip | undefined {
   const live = trips.filter((t) => !t.archived);
-  if (!live.length) return undefined;
-  if (activeTripId) {
-    const active = live.find((t) => t.id === activeTripId);
-    if (active) return active;
-  }
-  return live[0];
+  const active = activeTripId ? live.find((t) => t.id === activeTripId) : undefined;
+  if (active) return active;
+  const now = dayNum(today);
+  const distance = (t: Trip): number => {
+    const start = dayNum(t.startDate ?? '');
+    const end = dayNum(t.endDate ?? '');
+    if (now < start) return start - now;
+    if (now > end) return 2e7 + now - end;
+    return Number.isNaN(start) && Number.isNaN(end) ? 1e7 : 0; // day gaps stay well under 1e7
+  };
+  return live.sort((a, b) => distance(a) - distance(b))[0];
 }
 
 /** True when an active trip should auto-tag new expenses on `day` (YYYY-MM-DD).

@@ -17,7 +17,7 @@ import { DataLoadErrorBanner } from '../components/DataLoadErrorBanner';
 import { useAppContext } from '../context/AppContext';
 import { useToast } from '../components/ToastContext';
 import { categoryName, myExpense, round2, totalsByCategory } from '../utils/calculations';
-import { computeTripStats, isPreTripEntry, otherTripsTotalHkd, tripAutoTagsOnDay } from '../utils/trips';
+import { computeTripStats, featuredTrip, isPreTripEntry, otherTripsTotalHkd, tripAutoTagsOnDay } from '../utils/trips';
 import { formatCurrency } from '../utils/formatters';
 import { hkd } from '../components/Charts/format';
 import type { Trip } from '../types';
@@ -51,9 +51,7 @@ export const Trips: React.FC = () => {
     ? 'all'
     : requested && trips.some((t) => t.id === requested)
       ? requested
-      : activeTripId && liveTrips.some((t) => t.id === activeTripId)
-        ? activeTripId
-        : liveTrips[0]?.id ?? 'all';
+      : featuredTrip(trips, activeTripId)?.id ?? 'all';
 
   const selectTab = (id: string) => {
     const next = new URLSearchParams(params);

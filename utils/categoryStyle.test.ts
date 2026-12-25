@@ -13,10 +13,10 @@ describe('categoryStyle name defaults', () => {
     for (const name of ['Theatre', 'Parents', 'Petrol', 'Training']) expect(iconFor(name), name).toBeUndefined();
   });
 
-  it('still matches the keywords as words', () => {
-    for (const name of ['Bus', 'Buses', 'Minibus', 'Bus fare', 'Train', 'Trains']) expect(iconFor(name), name).toBe(ICONS.bus);
+  it('still matches the keywords and their compounds', () => {
+    for (const name of ['Bus', 'Buses', 'Minibus', 'Bus fare', 'Train', 'Trains', 'BusPass', 'Trainline']) expect(iconFor(name), name).toBe(ICONS.bus);
     for (const name of ['Eat', 'Eating out', 'Meat']) expect(iconFor(name), name).toBe(ICONS.utensils);
     for (const name of ['Rent', 'Rental']) expect(iconFor(name), name).toBe(ICONS.home);
-    for (const name of ['Pet', 'Pets', 'Petcare']) expect(iconFor(name), name).toBe(ICONS.paw);
+    for (const name of ['Pet', 'Pets', 'Petcare', 'Petsitting', 'PetSmart']) expect(iconFor(name), name).toBe(ICONS.paw);
   });
 });

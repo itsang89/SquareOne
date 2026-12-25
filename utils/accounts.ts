@@ -63,6 +63,19 @@ export function accountDeleteNotice(
 }
 
 /**
+ * Return a readable error if activating/saving an income subscription without an account, else null.
+ * Mirrors the database trigger `subscriptions_require_income_account`.
+ */
+export function subscriptionAccountError(
+  sub: Pick<Subscription, 'kind' | 'active' | 'accountId'>,
+): string | null {
+  if (sub.active && sub.kind === 'income' && !sub.accountId) {
+    return 'An active income subscription needs an account. Choose an account first.';
+  }
+  return null;
+}
+
+/**
  * Translate Postgres/PostgREST account-delete errors into user-facing messages.
  */
 export function formatAccountDeleteError(err: unknown): Error {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { accountDeleteBlockReason, accountDeleteNotice, formatAccountDeleteError, hasAccountReference } from './accounts';
+import {
+  accountDeleteBlockReason,
+  accountDeleteNotice,
+  formatAccountDeleteError,
+  hasAccountReference,
+  subscriptionAccountError,
+} from './accounts';
 
 describe('hasAccountReference', () => {
   it('matches both accountId and toAccountId', () => {
@@ -149,5 +155,19 @@ describe('formatAccountDeleteError', () => {
 
   it('falls back cleanly on unknown values', () => {
     expect(formatAccountDeleteError(null).message).toBe('Failed deleting account');
+  });
+});
+
+describe('subscriptionAccountError', () => {
+  it('blocks active income subscriptions with no account', () => {
+    expect(subscriptionAccountError({ kind: 'income', active: true, accountId: undefined })).toBe(
+      'An active income subscription needs an account. Choose an account first.'
+    );
+  });
+
+  it('allows paused income, active income with an account, and accountless expense subscriptions', () => {
+    expect(subscriptionAccountError({ kind: 'income', active: false, accountId: undefined })).toBeNull();
+    expect(subscriptionAccountError({ kind: 'income', active: true, accountId: 'a1' })).toBeNull();
+    expect(subscriptionAccountError({ kind: 'expense', active: true, accountId: undefined })).toBeNull();
   });
 });

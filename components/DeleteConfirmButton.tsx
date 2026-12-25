@@ -15,6 +15,8 @@ interface DeleteConfirmButtonProps {
   iconSize?: number;
   /** Accessible label for the trash button. */
   ariaLabel?: string;
+  /** Optional element ID describing this button (e.g. a warning or disabled reason). */
+  ariaDescribedBy?: string;
   /** Disable interactions and disarm if currently armed. */
   disabled?: boolean;
   /** Optional callback fired whenever the button transitions armed ↔ idle. */
@@ -37,6 +39,7 @@ export const DeleteConfirmButton: React.FC<DeleteConfirmButtonProps> = ({
   size = 'compact',
   iconSize,
   ariaLabel = 'Delete',
+  ariaDescribedBy,
   disabled = false,
   onArmedChange,
 }) => {
@@ -127,6 +130,7 @@ export const DeleteConfirmButton: React.FC<DeleteConfirmButtonProps> = ({
       onKeyDown={handleKeyDown}
       onClick={handleClick}
       aria-label={armed ? 'Confirm delete' : ariaLabel}
+      aria-describedby={ariaDescribedBy}
       aria-pressed={armed}
       className={`relative overflow-hidden border-2 border-black shadow-neo-sm font-bold uppercase tracking-wide whitespace-nowrap inline-flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sizing} ${
         armed

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronRight, Pencil, Plus, Scale } from 'lucide-react';
@@ -26,6 +26,7 @@ export const Wallet: React.FC = () => {
   const { accounts, categories, entries, subscriptions, loading, error, refetch, addAccount, updateAccount, deleteAccount, addCategory, updateCategory, addEntry, deleteEntry, isProcessing, online } = useAppContext();
   const { success, error: showError } = useToast();
   const { getVariants, prefersReducedMotion } = useAnimations();
+  const deleteHintId = useId();
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<Account | 'new' | null>(null);
   const [name, setName] = useState('');
@@ -125,10 +126,12 @@ export const Wallet: React.FC = () => {
     else showError('Could not update account', r.error?.message);
   };
 
-  const deleteBlockReason = useMemo(
-    () => (editing && editing !== 'new' ? accountDeleteBlockReason(editing.id, entries, subscriptions) : null),
-    [editing, entries, subscriptions]
-  );
+  const deleteBlockReason = useMemo(() => {
+    if (!editing || editing === 'new') return null;
+    if (error) return 'Could not verify entries or subscriptions. Retry loading first.';
+    if (loading) return 'Loading account details…';
+    return accountDeleteBlockReason(editing.id, entries, subscriptions);
+  }, [editing, error, loading, entries, subscriptions]);
 
   const deleteNotice = useMemo(
     () => (editing && editing !== 'new' && !deleteBlockReason ? accountDeleteNotice(editing.id, subscriptions) : null),
@@ -284,11 +287,12 @@ export const Wallet: React.FC = () => {
                 key={editing.id}
                 size="expanded"
                 ariaLabel={`Delete ${editing.name}`}
+                ariaDescribedBy={deleteHintId}
                 disabled={isProcessing || !!deleteBlockReason}
                 onConfirm={() => void remove(editing)}
               />
             </div>
-            <p className="text-xs font-bold text-gray-600 dark:text-zinc-400">
+            <p id={deleteHintId} className="text-xs font-bold text-gray-600 dark:text-zinc-400">
               {deleteBlockReason ?? deleteNotice ?? 'Permanently delete this unused account.'}
             </p>
           </div>

@@ -119,6 +119,7 @@ export const Subscriptions: React.FC = () => {
                     {s.cadence} · {s.active ? `next ${s.nextDate}` : 'paused'}
                   </span>
                   {unverified(s) && <span className="block text-[11px] font-black uppercase text-neo-danger">Rate not set (1:1) · tap to fix</span>}
+                  {s.kind === 'income' && !s.accountId && <span className="block text-[11px] font-black uppercase text-neo-danger">Needs an account · tap to fix</span>}
                 </span>
                 <span className="font-black dark:text-zinc-100">{s.kind === 'income' ? '+' : ''}{formatCurrency(s.amount, s.currency)}</span>
               </button>

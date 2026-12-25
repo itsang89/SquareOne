@@ -3,7 +3,7 @@ import type {
   Account, Category, Entry, EntryInput, Friend, Subscription, SubscriptionInput, Trip, TripInput,
 } from '../types';
 import { formatLastActivity, friendBalancesMap, friendLastActivityMsMap, refreshTimezoneCaches } from '../utils/calculations';
-import { accountDeleteBlockReason, formatAccountDeleteError, hasAccountReference } from '../utils/accounts';
+import { accountDeleteBlockReason, formatAccountDeleteError, hasAccountReference, subscriptionAccountError } from '../utils/accounts';
 import { ALL_TABLES, TableSyncTracker, upsertByIdSorted, upsertEntrySorted, type DataTable, type FetchToken } from '../utils/collectionSync';
 import { indexById } from '../utils/entryUi';
 import { supabase } from '../utils/supabase';
@@ -1007,6 +1007,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (IS_DEMO_MODE) {
         const id = crypto.randomUUID();
         const created: Subscription = { currency: 'HKD', fxRate: 1, active: true, ...input, id };
+        const subErr = subscriptionAccountError(created);
+        if (subErr) return Promise.resolve({ success: false, error: new Error(subErr) });
         setSubscriptions((prev) => upsertByIdSorted(prev, created, compareSubByNextDate));
         return Promise.resolve({ success: true, id });
       }
@@ -1028,6 +1030,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateSubscription = useCallback<AppContextType['updateSubscription']>(
     (id, u) => {
       if (IS_DEMO_MODE) {
+        const existing = subscriptions.find((s) => s.id === id);
+        if (existing) {
+          const next = { ...existing, ...u, nextDate: u.nextDate ?? existing.nextDate };
+          const subErr = subscriptionAccountError(next);
+          if (subErr) return Promise.resolve({ success: false, error: new Error(subErr) });
+        }
         setSubscriptions((prev) =>
           prev.map((s) => (s.id === id ? { ...s, ...u, nextDate: u.nextDate ?? s.nextDate } : s))
             .sort(compareSubByNextDate)
@@ -1047,7 +1055,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       });
     },
-    [write, startMutation, commitLocalWrite]
+    [write, subscriptions, startMutation, commitLocalWrite]
   );
   const deleteSubscription = useCallback(
     (id: string) => {

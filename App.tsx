@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { lazy, Suspense, useDeferredValue, useEffect, useLayoutEffect, useRef } from 'react';
 import { HashRouter, Routes, Route, Navigate, useLocation, useNavigationType } from 'react-router-dom';
 import { motion, MotionConfig } from 'framer-motion';
 import { BottomNav } from './components/BottomNav';
@@ -32,6 +32,14 @@ const AgentAccess = lazy(() => routeLoaders['/profile/agent-access']().then(m =>
 const ImportMoneyPlus = lazy(() => routeLoaders['/profile/import']().then(m => ({ default: m.ImportMoneyPlus })));
 const ConnectAgent = lazy(() => routeLoaders['/connect-agent']().then(m => ({ default: m.ConnectAgent })));
 
+/** Redirect that shows the loader while the target screen's chunk loads, instead of a blank page. */
+const Redirect: React.FC<{ to: string }> = ({ to }) => (
+  <>
+    <FullPageLoading />
+    <Navigate to={to} replace />
+  </>
+);
+
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
 
@@ -40,7 +48,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Redirect to="/login" />;
   }
 
   // One phone-width column on every screen, so rows and headers don't stretch across a desktop window.
@@ -54,7 +62,11 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
 const AppContent: React.FC = () => {
   const { user } = useAuth();
-  const location = useLocation();
+  // Requested location updates at once (tab highlight, history). The displayed one lags until its lazy screen is ready.
+  const requested = useLocation();
+  const deferred = useDeferredValue(requested);
+  const pending = deferred.pathname !== requested.pathname;
+  const location = pending ? deferred : requested;
   const navType = useNavigationType();
   const { prefersReducedMotion } = useAnimations();
 
@@ -115,16 +127,18 @@ const AppContent: React.FC = () => {
   return (
     <div className="min-h-screen bg-neo-bg dark:bg-zinc-950 transition-colors duration-300">
       {/* Enter-only, opacity-only transition: old routes unmount immediately (no stale focus/handlers) and fixed footers never jump. */}
-      <motion.div
-        key={location.pathname}
-        initial={prefersReducedMotion ? false : { opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16, ease: EASE_OUT_EXPO }}
-      >
-        <Suspense fallback={<FullPageLoading />}>
+      {/* Suspense stays outside the keyed wrapper, so the old screen shows until the next one is ready. */}
+      <Suspense fallback={<FullPageLoading />}>
+        <motion.div
+          key={location.pathname}
+          inert={pending} // the outgoing screen must not change the URL or history
+          initial={prefersReducedMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16, ease: EASE_OUT_EXPO }}
+        >
           <Routes location={location}>
-            <Route path="/" element={user ? <Navigate to="/dashboard" replace /> : <Login />} />
-            <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <Login />} />
+            <Route path="/" element={user ? <Redirect to="/dashboard" /> : <Login />} />
+            <Route path="/login" element={user ? <Redirect to="/dashboard" /> : <Login />} />
             <Route path="/connect-agent" element={<ErrorBoundary><ConnectAgent /></ErrorBoundary>} />
             <Route
               path="/dashboard"
@@ -239,8 +253,8 @@ const AppContent: React.FC = () => {
               }
             />
           </Routes>
-        </Suspense>
-      </motion.div>
+        </motion.div>
+      </Suspense>
       {user && <GlobalSearch />}
       {user && <BottomNav />}
       <ToastContainer />
@@ -257,7 +271,8 @@ const UserScopedAppProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
-      <HashRouter>
+      {/* Urgent location updates; AppContent defers only the displayed screen. */}
+      <HashRouter unstable_useTransitions={false}>
         <ToastProvider>
           <AuthProvider>
             <UserScopedAppProvider>

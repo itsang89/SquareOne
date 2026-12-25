@@ -8,6 +8,8 @@ export function useDraftBack(dirty: boolean) {
 
   useEffect(() => {
     const history = window.history;
+    // While the next screen loads, this one stays mounted but no longer owns the current history entry.
+    if ((history.state?.key ?? 'default') !== loc.key) return;
     const url = window.location.href;
     const arm = () => history.pushState({ ...history.state, entryDraftGuard: true }, '', url);
     // HashRouter cannot block POP. Give browser Back a same-URL stop while this draft is open.

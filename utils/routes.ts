@@ -32,15 +32,17 @@ export function prefetchRoute(path: string): void {
 
 let corePrefetched = false;
 
-/** Warm the most-visited lightweight screens during browser idle time after initial paint. */
+/** Warm every main tab and the most-visited screens during browser idle time after initial paint. */
 export function prefetchCoreRoutes(): void {
   if (corePrefetched || typeof window === 'undefined') return;
   corePrefetched = true;
   const run = () => {
+    prefetchRoute('/dashboard');
     prefetchRoute('/add');
     prefetchRoute('/ledger');
     prefetchRoute('/wallet');
     prefetchRoute('/friends');
+    prefetchRoute('/charts');
   };
   if ('requestIdleCallback' in window) {
     window.requestIdleCallback(run, { timeout: 2000 });

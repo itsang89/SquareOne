@@ -3,6 +3,7 @@ import type {
   Account, Category, Entry, EntryInput, Friend, Subscription, SubscriptionInput, Trip, TripInput,
 } from '../types';
 import { formatLastActivity, friendBalancesMap, friendLastActivityMsMap, refreshTimezoneCaches } from '../utils/calculations';
+import { accountDeleteBlockReason, formatAccountDeleteError, hasAccountReference } from '../utils/accounts';
 import { ALL_TABLES, TableSyncTracker, upsertByIdSorted, upsertEntrySorted, type DataTable, type FetchToken } from '../utils/collectionSync';
 import { indexById } from '../utils/entryUi';
 import { supabase } from '../utils/supabase';
@@ -805,25 +806,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const deleteAccount = useCallback(
     (id: string) => {
-      const patch = () => {
+      if (IS_DEMO_MODE) {
+        const reason = accountDeleteBlockReason(id, allEntries, subscriptions);
+        if (reason) return Promise.resolve({ success: false, error: new Error(reason) });
         setAccounts((prev) => prev.filter((a) => a.id !== id));
         setSubscriptions((prev) => prev.map((s) => (s.accountId === id ? { ...s, accountId: undefined } : s)));
-      };
-      if (IS_DEMO_MODE) {
-        patch();
         return Promise.resolve({ success: true });
       }
       return write('deleting account', async (uid) => {
+        // Queued offline entries aren't on the server yet; deleting the account would orphan them on sync.
+        if (hasAccountReference(id, loadOutbox(uid))) {
+          throw new Error('This account has pending offline entries. Sync or remove them first.');
+        }
         const accMut = startMutation('accounts');
         const subMut = startMutation('subscriptions');
-        ok(await supabase.from('accounts').delete().eq('id', id).eq('user_id', uid));
+        const { error } = await supabase.from('accounts').delete().eq('id', id).eq('user_id', uid);
+        if (error) throw formatAccountDeleteError(error);
         commitLocalWrite(uid, 'accounts', accMut, () => setAccounts((prev) => prev.filter((a) => a.id !== id)));
         commitLocalWrite(uid, 'subscriptions', subMut, () =>
           setSubscriptions((prev) => prev.map((s) => (s.accountId === id ? { ...s, accountId: undefined } : s)))
         );
       });
     },
-    [write, startMutation, commitLocalWrite]
+    [write, allEntries, subscriptions, startMutation, commitLocalWrite]
   );
 
   // ---- Categories ----

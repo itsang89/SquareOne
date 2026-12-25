@@ -7,8 +7,10 @@ import { NeoInput } from '../components/NeoInput';
 import { NeoModal } from '../components/NeoModal';
 import { AnimatedNumber } from '../components/AnimatedNumber';
 import { DataLoadErrorBanner } from '../components/DataLoadErrorBanner';
+import { DeleteConfirmButton } from '../components/DeleteConfirmButton';
 import { useAppContext } from '../context/AppContext';
 import { useToast } from '../components/ToastContext';
+import { accountDeleteBlockReason, accountDeleteNotice } from '../utils/accounts';
 import { accountBalances, netWorth, round2, totalOwed } from '../utils/calculations';
 import { latestFx } from '../utils/entryUi';
 import { formatCurrency } from '../utils/formatters';
@@ -21,7 +23,7 @@ import type { Account } from '../types';
 const UNTRACKED = 'Untracked';
 
 export const Wallet: React.FC = () => {
-  const { accounts, categories, entries, loading, error, refetch, addAccount, updateAccount, addCategory, updateCategory, addEntry, deleteEntry, isProcessing, online } = useAppContext();
+  const { accounts, categories, entries, subscriptions, loading, error, refetch, addAccount, updateAccount, deleteAccount, addCategory, updateCategory, addEntry, deleteEntry, isProcessing, online } = useAppContext();
   const { success, error: showError } = useToast();
   const { getVariants, prefersReducedMotion } = useAnimations();
   const [showArchived, setShowArchived] = useState(false);
@@ -121,6 +123,27 @@ export const Wallet: React.FC = () => {
     const r = await updateAccount(a.id, { archived: value });
     if (r.success) { success(value ? 'Account archived' : 'Account restored'); setEditing(null); }
     else showError('Could not update account', r.error?.message);
+  };
+
+  const deleteBlockReason = useMemo(
+    () => (editing && editing !== 'new' ? accountDeleteBlockReason(editing.id, entries, subscriptions) : null),
+    [editing, entries, subscriptions]
+  );
+
+  const deleteNotice = useMemo(
+    () => (editing && editing !== 'new' && !deleteBlockReason ? accountDeleteNotice(editing.id, subscriptions) : null),
+    [editing, deleteBlockReason, subscriptions]
+  );
+
+  const remove = async (a: Account) => {
+    if (isProcessing) return;
+    const r = await deleteAccount(a.id);
+    if (r.success) {
+      success('Account deleted');
+      setEditing((cur) => (cur && cur !== 'new' && cur.id === a.id ? null : cur));
+    } else {
+      showError('Could not delete account', r.error?.message);
+    }
   };
 
   const row = (a: Account, idx: number) => (
@@ -254,6 +277,22 @@ export const Wallet: React.FC = () => {
           )}
           <NeoButton fullWidth variant="primary" isLoading={isProcessing} disabled={!name.trim()} onClick={() => void save()}>Save</NeoButton>
         </div>
+        {editing && editing !== 'new' && (
+          <div className="mt-4 pt-4 border-t-2 border-black/15 dark:border-white/15 space-y-2">
+            <div className="flex items-center">
+              <DeleteConfirmButton
+                key={editing.id}
+                size="expanded"
+                ariaLabel={`Delete ${editing.name}`}
+                disabled={isProcessing || !!deleteBlockReason}
+                onConfirm={() => void remove(editing)}
+              />
+            </div>
+            <p className="text-xs font-bold text-gray-600 dark:text-zinc-400">
+              {deleteBlockReason ?? deleteNotice ?? 'Permanently delete this unused account.'}
+            </p>
+          </div>
+        )}
       </NeoModal>
 
       <NeoModal isOpen={recon !== null} onClose={() => setRecon(null)} title={`Reconcile ${recon?.name ?? ''}`}>

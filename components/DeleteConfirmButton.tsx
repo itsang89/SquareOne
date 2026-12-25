@@ -15,6 +15,8 @@ interface DeleteConfirmButtonProps {
   iconSize?: number;
   /** Accessible label for the trash button. */
   ariaLabel?: string;
+  /** Disable interactions and disarm if currently armed. */
+  disabled?: boolean;
   /** Optional callback fired whenever the button transitions armed ↔ idle. */
   onArmedChange?: (armed: boolean) => void;
 }
@@ -35,6 +37,7 @@ export const DeleteConfirmButton: React.FC<DeleteConfirmButtonProps> = ({
   size = 'compact',
   iconSize,
   ariaLabel = 'Delete',
+  disabled = false,
   onArmedChange,
 }) => {
   const { getTransition } = useAnimations();
@@ -73,6 +76,11 @@ export const DeleteConfirmButton: React.FC<DeleteConfirmButtonProps> = ({
     setArmedAndNotify(false);
   };
 
+  useEffect(() => {
+    if (disabled && armed) disarm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [disabled, armed]);
+
   const arm = () => {
     setArmedAndNotify(true);
     setProgress(0);
@@ -89,9 +97,17 @@ export const DeleteConfirmButton: React.FC<DeleteConfirmButtonProps> = ({
     rafRef.current = requestAnimationFrame(tick);
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    // Ignore auto-repeat keydowns so holding Enter/Space cannot both arm and confirm deletion.
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+    }
+  };
+
   const handleClick = () => {
+    if (disabled) return;
     if (armed) {
-      cancelTimers();
+      disarm();
       onConfirm();
     } else {
       arm();
@@ -107,16 +123,18 @@ export const DeleteConfirmButton: React.FC<DeleteConfirmButtonProps> = ({
   return (
     <motion.button
       type="button"
+      disabled={disabled}
+      onKeyDown={handleKeyDown}
       onClick={handleClick}
       aria-label={armed ? 'Confirm delete' : ariaLabel}
       aria-pressed={armed}
-      className={`relative overflow-hidden border-2 border-black shadow-neo-sm font-bold uppercase tracking-wide whitespace-nowrap inline-flex items-center justify-center transition-colors ${sizing} ${
+      className={`relative overflow-hidden border-2 border-black shadow-neo-sm font-bold uppercase tracking-wide whitespace-nowrap inline-flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sizing} ${
         armed
           ? 'bg-neo-red text-white'
-          : 'bg-white dark:bg-zinc-900 text-black dark:text-zinc-100 hover:bg-neo-red/20'
+          : 'bg-white dark:bg-zinc-900 text-black dark:text-zinc-100 hover:enabled:bg-neo-red/20'
       }`}
-      whileHover={armed ? {} : { scale: 1.05 }}
-      whileTap={{ scale: 0.94, x: 1, y: 1 }}
+      whileHover={armed || disabled ? {} : { scale: 1.05 }}
+      whileTap={disabled ? {} : { scale: 0.94, x: 1, y: 1 }}
       transition={getTransition(springs.snappy)}
     >
       {/* Depleting timer bar — only visible while armed. Right → left (visual stack look). */}

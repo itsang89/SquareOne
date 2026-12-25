@@ -22,11 +22,11 @@ export const ICONS: Record<string, LucideIcon> = {
 
 // First matching rule wins. Names are matched case-insensitively as substrings.
 const RULES: Array<[RegExp, string, string]> = [
-  [/meal|food|dining|restaurant|lunch|dinner|breakfast|eat/, 'utensils', TILE.coral],
+  [/meal|food|dining|restaurant|lunch|dinner|breakfast|\bm?eat/, 'utensils', TILE.coral],
   [/drink|coffee|tea\b|bar\b|boba/, 'cup', TILE.sun],
   [/grocer|supermarket|market/, 'cart', TILE.lime],
   [/taxi|uber|cab\b|fuel|parking|car\b/, 'car', TILE.aqua],
-  [/transport|bus|mtr|train|metro|transit/, 'bus', TILE.sky],
+  [/transport|bus(es)?\b|mtr|\btrains?\b|metro|transit/, 'bus', TILE.sky],
   [/entertain|movie|film|cinema|fun\b/, 'film', TILE.lilac],
   [/game|gaming/, 'game', TILE.lilac],
   [/travel|trip|flight|hotel|holiday/, 'plane', TILE.aqua],
@@ -34,10 +34,10 @@ const RULES: Array<[RegExp, string, string]> = [
   [/educat|school|course|tuition|study/, 'school', TILE.sky],
   [/cloth|fashion|shoe/, 'shirt', TILE.pink],
   [/beauty|hair|cosmetic|skin/, 'sparkles', TILE.lilac],
-  [/rent|home|house|utilit/, 'home', TILE.coral],
+  [/\brent|home|house|utilit/, 'home', TILE.coral],
   [/phone|mobile|internet|data\b/, 'phone', TILE.sky],
   [/gym|sport|fitness/, 'gym', TILE.mint],
-  [/pet/, 'paw', TILE.coral],
+  [/\bpet(s|care)?\b/, 'paw', TILE.coral],
   [/\b247\b|24\/7|convenience|7.?eleven/, 'store', TILE.lime],
   [/jockey|horse|race/, 'ticket', TILE.sun],
   [/receiv|owed|receivable/, 'hand', TILE.coral],

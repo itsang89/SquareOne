@@ -273,7 +273,13 @@ async function connect(flags) {
   let interval = start.interval;
   while (Date.now() < deadline) {
     await delay(interval * 1000);
-    const session = await request(api, 'connect.poll', {}, start.device_code);
+    let session;
+    try {
+      session = await request(api, 'connect.poll', {}, start.device_code);
+    } catch (error) {
+      if (error.status < 500) throw error;
+      continue; // a network drop (no status) or server error must not end the wait for approval
+    }
     if (session.status === 'connected') {
       await saveSession({ api, app, ...session });
       return { status: 'connected', account_id: session.account_id, account_name: session.account_name, label: session.label, scopes: session.scopes };

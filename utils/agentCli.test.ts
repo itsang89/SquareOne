@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -89,5 +92,54 @@ describe('agent CLI trips and multi-currency', () => {
     for (const text of ['trips add', 'trips stats', '--account-amount', '--to-amount', '--clear-trip', '--scope normal|all|trips|T']) {
       expect(stdout).toContain(text);
     }
+  });
+});
+
+describe('agent CLI connect', () => {
+  /** Run `connect` against a stub app whose polls answer in order: 'drop' cuts the connection, a number is an HTTP error. */
+  async function connect(polls: ('drop' | number | object)[]) {
+    let polled = 0;
+    const app = createServer((req, res) => {
+      const origin = `http://${req.headers.host}`;
+      if (req.method === 'GET') return void res.end(`<meta name="squareone-api" content="${origin}" />`);
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        res.setHeader('Content-Type', 'application/json');
+        if (JSON.parse(body).operation === 'connect.start') {
+          return void res.end(JSON.stringify({ user_code: 'ABCDEF123456', device_code: 'sqd_x', interval: 0, expires_in: 10 }));
+        }
+        const answer = polls[polled++];
+        if (answer === 'drop') return void req.socket.destroy();
+        if (typeof answer === 'number') res.statusCode = answer;
+        res.end(JSON.stringify(typeof answer === 'number' ? { error: `HTTP ${answer}` } : answer));
+      });
+    });
+    await new Promise<void>((resolve) => app.listen(0, '127.0.0.1', resolve));
+    const dir = await mkdtemp(join(tmpdir(), 'squareone-cli-'));
+    try {
+      const result = await run('node', ['cli/squareone.mjs', 'connect', '--url', `http://127.0.0.1:${(app.address() as AddressInfo).port}`, '--name', 'Bot'],
+        { env: { PATH: process.env.PATH, SQUAREONE_CONFIG_DIR: dir } }).catch((e: { stdout: string; stderr: string }) => e);
+      const saved = await readFile(join(dir, 'connection.json'), 'utf8').then(JSON.parse, () => null);
+      return { ...result, saved, polled };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+      await new Promise((resolve) => app.close(resolve));
+    }
+  }
+  const connected = { status: 'connected', access_token: 'sqo_x', label: 'Bot' };
+
+  it('keeps waiting for approval after a dropped connection or server error', async () => {
+    const result = await connect([{ status: 'pending', interval: 0 }, 'drop', 502, connected]);
+    expect(result.stderr).not.toContain('"error"');
+    expect(result.saved).toMatchObject(connected);
+    expect(result.polled).toBe(4);
+  });
+
+  it('stops at once when the request is declined or expired', async () => {
+    const result = await connect([401, connected]);
+    expect(result.stderr).toContain('HTTP 401');
+    expect(result.saved).toBeNull();
+    expect(result.polled).toBe(1);
   });
 });

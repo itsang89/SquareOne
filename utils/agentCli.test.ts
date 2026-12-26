@@ -109,7 +109,7 @@ describe('agent CLI connect', () => {
         if (JSON.parse(body).operation === 'connect.start') {
           return void res.end(JSON.stringify({ user_code: 'ABCDEF123456', device_code: 'sqd_x', interval: 0, expires_in: 10 }));
         }
-        const answer = polls[polled++];
+        const answer = polls[polled++] ?? 401; // out of script: end the CLI instead of letting it retry
         if (answer === 'drop') return void req.socket.destroy();
         if (typeof answer === 'number') res.statusCode = answer;
         res.end(JSON.stringify(typeof answer === 'number' ? { error: `HTTP ${answer}` } : answer));

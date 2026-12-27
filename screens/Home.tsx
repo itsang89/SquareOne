@@ -11,7 +11,7 @@ import { TransactionSkeleton } from '../components/LoadingSkeleton';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { useSearch } from '../context/SearchContext';
-import { getTimezoneRevision, onTimezoneChange, parseIsoTime, rangeTotals, totalOwed, weekRange } from '../utils/calculations';
+import { getTimezoneRevision, localDay, onTimezoneChange, parseIsoTime, rangeTotals, totalOwed, weekRange } from '../utils/calculations';
 import { computeTripStats, featuredTrip, tripCountdown } from '../utils/trips';
 import { latestFx } from '../utils/entryUi';
 import { IS_DEMO_MODE } from '../utils/demoSeed';
@@ -55,7 +55,8 @@ export const Home: React.FC = () => {
     setWeekDir(delta);
     setWeek((w) => w + delta);
   };
-  const range = useMemo(() => { void tzRev; return weekRange(week); }, [week, tzRev]);
+  const todayKey = localDay(new Date().toISOString()); // the app can stay open past Sunday midnight
+  const range = useMemo(() => { void tzRev; void todayKey; return weekRange(week); }, [week, todayKey, tzRev]);
   const weekEntries = useMemo(() => {
     const from = range.from.getTime(), to = range.to.getTime();
     return entries.filter((e) => { const t = parseIsoTime(e.occurredAt); return t >= from && t < to; });

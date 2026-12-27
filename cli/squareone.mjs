@@ -282,6 +282,8 @@ async function connect(flags) {
     }
     if (session.status === 'connected') {
       await saveSession({ api, app, ...session });
+      // Best effort: use up the device code now. Unconfirmed, it expires within 2 minutes.
+      await request(api, 'connect.poll', { saved: true }, start.device_code).catch(() => {});
       return { status: 'connected', account_id: session.account_id, account_name: session.account_name, label: session.label, scopes: session.scopes };
     }
     interval = session.interval;

@@ -1,5 +1,6 @@
 -- Agent connect: a lost final "connected" reply no longer forces a second browser approval.
--- Before, the first successful poll deleted the pairing, so a retry got PT401. Same 2-minute grace as connect.refresh.
+-- Before, the first successful poll deleted the pairing, so a retry got PT401. Now the pairing
+-- stays for up to 2 minutes, or until the CLI confirms (payload {"saved": true}) that it stored the session.
 create or replace function public.run_agent_connection(p_hash text, p_operation text, p_payload jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -17,7 +18,7 @@ begin
       end if;
       perform pg_advisory_xact_lock(87241120);
       delete from public.agent_pairings where expires_at <= now();
-      if (select count(*) from public.agent_pairings) >= 100 then
+      if (select count(*) from public.agent_pairings where token_id is null) >= 100 then
         raise sqlstate 'PT429' using message = 'Too many pending connections. Try again shortly.';
       end if;
       verification_code := upper(left(replace(gen_random_uuid()::text, '-', ''), 12));
@@ -26,6 +27,10 @@ begin
       values (verification_code, sha256(convert_to(device_secret, 'UTF8')), btrim(p_payload->>'label'));
       return jsonb_build_object('device_code', device_secret, 'user_code', verification_code, 'interval', 3, 'expires_in', 600);
     when 'connect.poll' then
+      if p_payload->'saved' = 'true'::jsonb then
+        delete from public.agent_pairings where device_hash = decode(p_hash, 'hex') and token_id is not null;
+        return jsonb_build_object('status', 'saved');
+      end if;
       select * into pairing from public.agent_pairings where device_hash = decode(p_hash, 'hex') for update;
       if not found or pairing.expires_at <= clock_timestamp() then
         raise sqlstate 'PT401' using message = 'This connection request expired or was declined. Start again.';

@@ -17,6 +17,8 @@ begin
   started := public.run_agent_connection('', 'connect.start', '{"label":"Bot"}');
   device := encode(sha256(convert_to(started->>'device_code', 'UTF8')), 'hex');
   assert public.run_agent_connection(device, 'connect.poll', '{}')->>'status' = 'pending', 'unapproved poll is not pending';
+  perform public.run_agent_connection(device, 'connect.poll', '{"saved":true}');
+  assert exists (select 1 from public.agent_pairings where user_code = started->>'user_code'), 'saved dropped an unapproved request';
   perform public.decide_agent_request(started->>'user_code', 'connect', true, array['entries:read']);
   update public.agent_pairings set last_poll_at = null;
   first := public.run_agent_connection(device, 'connect.poll', '{}');
@@ -56,6 +58,16 @@ begin
     perform public.run_agent_connection(device, 'connect.poll', '{}');
     raise exception 'an expired device code still works';
   exception when sqlstate 'PT401' then null; end;
+
+  -- Once the CLI confirms it saved the session, the device code is used up and the session stays valid.
+  update public.agent_pairings set expires_at = clock_timestamp() + interval '1 minute';
+  perform public.run_agent_connection(device, 'connect.poll', '{"saved":true}');
+  begin
+    perform public.run_agent_connection(device, 'connect.poll', '{}');
+    raise exception 'a confirmed device code still works';
+  exception when sqlstate 'PT401' then null; end;
+  assert exists (select 1 from public.agent_tokens
+    where token_hash = sha256(convert_to(again->>'access_token', 'UTF8'))), 'confirming broke the saved session';
 end;
 $$;
 

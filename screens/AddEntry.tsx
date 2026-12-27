@@ -19,7 +19,7 @@ import { useDraftBack } from '../components/AddEntry/useDraftBack';
 import { useAuth } from '../context/AuthContext';
 import { useAppContext } from '../context/AppContext';
 import { useToast } from '../components/ToastContext';
-import { accountBalances, exactRate, localDay, round2 } from '../utils/calculations';
+import { accountBalances, exactRate, localDay, previousDay, round2 } from '../utils/calculations';
 import { calculateExpression } from '../utils/calculator';
 import { entryFxKey, fetchEntryFx, parseEntryFxRate, type EntryFx } from '../utils/entryFx';
 import { boundText, offsetAmount, recentEntryTemplates, settlementAmount, type BoundText } from '../utils/entryForm';
@@ -77,7 +77,7 @@ const EntryForm: React.FC<{ entry?: Entry }> = ({ entry }) => {
   const [showNumpad, setShowNumpad] = useState(!source && presetBalance <= 0);
   const [categoryId, setCategoryId] = useState(source?.categoryId);
   // A form left open past midnight keeps its original "today".
-  const [[today, yesterday]] = useState(() => [localDay(new Date().toISOString()), localDay(new Date(Date.now() - 864e5).toISOString())]);
+  const [[today, yesterday]] = useState(() => { const now = localDay(new Date().toISOString()); return [now, previousDay(now)]; });
   const liveTrips = useMemo(() => trips.filter((t) => !t.archived || t.id === source?.tripId), [trips, source?.tripId]);
   const activeTrip = activeTripId ? trips.find((t) => t.id === activeTripId) : undefined;
   const autoTripId = tripAutoTagsOnDay(activeTrip, today) ? activeTrip?.id : undefined;

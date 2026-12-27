@@ -9,7 +9,7 @@ import { CategoryBreakdown } from '../components/Charts/CategoryBreakdown';
 import { TrendChart } from '../components/Charts/TrendChart';
 import { NetWorthChart, type NWPoint } from '../components/Charts/NetWorthChart';
 import {
-  dailySeries, monthlySeries, monthRange, netWorthSeries, totalsByCategory, yearRange,
+  dailySeries, elapsedDays, monthlySeries, monthRange, netWorthSeries, totalsByCategory, yearRange,
 } from '../utils/calculations';
 import { filterByScope } from '../utils/trips';
 import { latestFx } from '../utils/entryUi';
@@ -64,10 +64,8 @@ export const Charts: React.FC = () => {
 
   const trendData = useMemo(() => {
     if (tab !== 'trend') return null;
-    const now = new Date();
     const series = month === null ? monthlySeries(scopedEntries, year) : dailySeries(scopedEntries, year, month);
-    const elapsed = Math.ceil((Math.min(now.getTime(), range.to.getTime()) - range.from.getTime()) / 86_400_000);
-    return { series, elapsed };
+    return { series, elapsed: elapsedDays(range) };
   }, [tab, scopedEntries, year, month, range]);
 
   const fx = useMemo(() => (tab === 'networth' ? latestFx(entries, accounts) : undefined), [tab, entries, accounts]);

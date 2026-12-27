@@ -80,6 +80,11 @@ export const localDay = (iso: string): string => {
   }
   return day;
 };
+/** The calendar day before a local YYYY-MM-DD. Not "minus 24 h": days are 23 or 25 h long when clocks change. */
+export const previousDay = (day: string): string => {
+  const [y, m, d] = day.split('-').map(Number);
+  return localDay(new Date(y, m - 1, d - 1, 12).toISOString());
+};
 export const localMonth = (iso: string): string => localDay(iso).slice(0, 7);
 
 /** amount × fxRate ÷ per, to 6 decimals in integers, so ties round like Postgres: 1024.04 / 128 → 8.000313. */
@@ -186,6 +191,10 @@ export function totalOwing(entries: Entry[]): number {
 
 // Local calendar date as a UTC day number, so every day is exactly 24 h (no DST).
 const localDayNumber = (d: Date): number => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
+
+/** Calendar days of `range` that have started by `now` (today counts). Below 1 when the range is in the future. */
+export const elapsedDays = (range: DateRange, now = new Date()): number =>
+  localDayNumber(new Date(Math.min(now.getTime(), range.to.getTime() - 1))) - localDayNumber(range.from) + 1;
 
 export function formatLastActivity(maxMs: number | null | undefined, now: Date | number = new Date()): string {
   if (maxMs === undefined) return 'Never';

@@ -98,6 +98,13 @@ export const Profile: React.FC = () => {
     }
   };
 
+  // Start from the saved profile, not from edits cancelled last time.
+  const openEditProfile = () => {
+    setProfileName(user?.name || '');
+    setProfileAvatar(user?.avatar || '');
+    setShowEditProfile(true);
+  };
+
   const handleUpdateProfile = async () => {
     if (!user || !profileName.trim()) return;
     if (IS_DEMO_MODE) return showError('Demo mode', 'Profile edits are off.');
@@ -253,7 +260,7 @@ export const Profile: React.FC = () => {
                                 <p className="text-sm font-medium text-gray-600 dark:text-zinc-400 mt-0.5 truncate">{user?.email || ''}</p>
                             </div>
                             <motion.button 
-                                onClick={() => setShowEditProfile(true)}
+                                onClick={openEditProfile}
                                 className="w-11 h-11 bg-neo-orange text-black flex items-center justify-center border-2 border-black shadow-neo-sm"
                                 aria-label="Edit profile"
                                 whileHover={{ 

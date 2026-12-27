@@ -18,6 +18,7 @@ import { useAppContext } from '../context/AppContext';
 import { useToast } from '../components/ToastContext';
 import { categoryName, myExpense, round2, totalsByCategory } from '../utils/calculations';
 import { computeTripStats, featuredTrip, isPreTripEntry, otherTripsTotalHkd, tripAutoTagsOnDay } from '../utils/trips';
+import { entryView } from '../utils/entryUi';
 import { formatCurrency } from '../utils/formatters';
 import { hkd } from '../components/Charts/format';
 import type { Trip } from '../types';
@@ -35,7 +36,7 @@ const fmtDateRange = (start?: string, end?: string): string => {
 
 export const Trips: React.FC = () => {
   const {
-    trips, activeTripId, setActiveTripId, entries, categories, accounts,
+    trips, activeTripId, setActiveTripId, entries, categories, accounts, friends,
     loading, error, refetch, addTrip, updateTrip, deleteTrip, isProcessing,
   } = useAppContext();
   const { success, error: showError } = useToast();
@@ -423,32 +424,31 @@ export const Trips: React.FC = () => {
               ) : (
                 <div className="bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm divide-y-2 divide-black/10">
                   {visibleEntries.slice(0, 10).map((e) => {
-                    const cat = categories.find((c) => c.id === e.categoryId);
-                    const acct = accounts.find((a) => a.id === e.accountId);
+                    const v = entryView(e, { categories, accounts, friends }); // my share, same as Ledger
                     const tripForEntry = selectedTrip ?? trips.find((t) => t.id === e.tripId);
                     const pre = isPreTripEntry(e, tripForEntry);
                     const dayStr = new Date(e.occurredAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
                     return (
                       <Link key={e.id} to={`/entry/${e.id}`} className="p-3 flex items-center gap-3 hover:bg-gray-50 dark:hover:bg-zinc-800">
-                        <CategoryTile category={cat} kind={e.kind} />
+                        <CategoryTile category={v.cat} kind={e.kind} />
                         <div className="flex-1 min-w-0">
-                          <span className="block font-bold text-sm line-clamp-2 break-words dark:text-zinc-100">{e.title || cat?.name || 'Expense'}</span>
+                          <span className="block font-bold text-sm line-clamp-2 break-words dark:text-zinc-100">{v.title}</span>
                           <span className="block text-xs text-gray-600 dark:text-zinc-400">
                             {pre && (
                               <span className="mr-1 px-1 bg-neo-purple border border-black text-[9px] font-black uppercase text-black whitespace-nowrap">
                                 Pre-trip
                               </span>
                             )}
-                            {dayStr}{acct ? ` · ${acct.name}` : ''}
+                            {dayStr}{v.sub ? ` · ${v.sub}` : ''}
                           </span>
                         </div>
                         <div className="text-right shrink-0">
                           <span className="block font-bold text-sm tabular-nums dark:text-zinc-100">
-                            -{formatCurrency(e.amount, e.currency)}
+                            {v.sign}{formatCurrency(v.amount, v.currency)}
                           </span>
-                          {e.accountAmount && acct && acct.currency !== e.currency && (
+                          {v.secondary && (
                             <span className="block text-[11px] font-bold text-gray-600 dark:text-zinc-400 tabular-nums">
-                              {formatCurrency(e.accountAmount, acct.currency)}
+                              {v.secondary}
                             </span>
                           )}
                         </div>

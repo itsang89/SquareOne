@@ -23,6 +23,7 @@ export const FriendDetail: React.FC = () => {
   const [showOptions, setShowOptions] = useState(false);
   const [query, setQuery] = useState('');
   const [showEditModal, setShowEditModal] = useState(false);
+  const [editKey, setEditKey] = useState(0); // new form per open, so it never shows a cancelled or outdated name
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const lookups = useMemo(() => ({ accounts, categories, friends, trips }), [accounts, categories, friends, trips]);
@@ -94,6 +95,7 @@ export const FriendDetail: React.FC = () => {
     <div className="min-h-screen bg-neo-bg dark:bg-zinc-950 flex flex-col pb-24 transition-colors duration-300">
       <DetailHeader
         onEdit={() => {
+          setEditKey((k) => k + 1);
           setShowEditModal(true);
           setShowOptions(false);
         }}
@@ -190,6 +192,7 @@ export const FriendDetail: React.FC = () => {
       </main>
 
       <EditFriendModal
+        key={editKey}
         isOpen={showEditModal}
         onClose={() => setShowEditModal(false)}
         friend={friend}

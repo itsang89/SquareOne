@@ -11,7 +11,7 @@ import { TransactionSkeleton } from '../components/LoadingSkeleton';
 import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { useSearch } from '../context/SearchContext';
-import { getTimezoneRevision, localDay, onTimezoneChange, parseIsoTime, rangeTotals, totalOwed, weekRange } from '../utils/calculations';
+import { getTimezoneRevision, onTimezoneChange, parseIsoTime, rangeTotals, totalOwed, weekRange } from '../utils/calculations';
 import { computeTripStats, featuredTrip, tripCountdown } from '../utils/trips';
 import { latestFx } from '../utils/entryUi';
 import { IS_DEMO_MODE } from '../utils/demoSeed';
@@ -19,6 +19,7 @@ import { formatCurrency } from '../utils/formatters';
 import { hkd } from '../components/Charts/format';
 import { directionalSlide, EASE_OUT_EXPO } from '../utils/animations';
 import { useAnimations } from '../hooks/useAnimations';
+import { useToday } from '../hooks/useToday';
 
 let shortDayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
 onTimezoneChange(() => {
@@ -34,6 +35,7 @@ export const Home: React.FC = () => {
   const { user } = useAuth();
   const { openSearch } = useSearch();
   const { getVariants, prefersReducedMotion } = useAnimations();
+  const todayKey = useToday(); // the app can stay open past Sunday midnight
 
   const owed = useMemo(() => totalOwed(entries), [entries]);
   const owingFriendsCount = useMemo(() => friends.filter((f) => f.balance > 0).length, [friends]);
@@ -45,8 +47,8 @@ export const Home: React.FC = () => {
     if (!pinTrip) return '';
     const c = pinTrip.defaultCurrency;
     const rate = c === 'HKD' ? undefined : latestFx(entries, accounts)[c];
-    return [tripCountdown(pinTrip), rate && `${formatCurrency(1, c)} = HK$${Number(rate.toFixed(4))}`].filter(Boolean).join(' · ');
-  }, [pinTrip, entries, accounts]);
+    return [tripCountdown(pinTrip, todayKey), rate && `${formatCurrency(1, c)} = HK$${Number(rate.toFixed(4))}`].filter(Boolean).join(' · ');
+  }, [pinTrip, entries, accounts, todayKey]);
   const [week, setWeek] = useState(0); // 0 = this week, -1 = last week…
   const [weekDir, setWeekDir] = useState(1);
   const [tzRev, setTzRev] = useState(() => getTimezoneRevision());
@@ -55,7 +57,6 @@ export const Home: React.FC = () => {
     setWeekDir(delta);
     setWeek((w) => w + delta);
   };
-  const todayKey = localDay(new Date().toISOString()); // the app can stay open past Sunday midnight
   const range = useMemo(() => { void tzRev; void todayKey; return weekRange(week); }, [week, todayKey, tzRev]);
   const weekEntries = useMemo(() => {
     const from = range.from.getTime(), to = range.to.getTime();
@@ -63,7 +64,7 @@ export const Home: React.FC = () => {
   }, [entries, range]);
   const totals = useMemo(() => rangeTotals(weekEntries), [weekEntries]);
   const weekLabel = week === 0 ? 'This week' : week === -1 ? 'Last week' : `${-week} weeks ago`;
-  const weekDates = `${shortDayFmt.format(range.from)} – ${shortDayFmt.format(new Date(range.to.getTime() - 864e5))}`;
+  const weekDates = `${shortDayFmt.format(range.from)} – ${shortDayFmt.format(new Date(range.to.getTime() - 1))}`;
 
   const tripBudgetPct = pinStats?.budgetPct ?? null;
   const tripBarScale = tripBudgetPct !== null ? Math.min(1, Math.max(0, tripBudgetPct / 100)) : 0;

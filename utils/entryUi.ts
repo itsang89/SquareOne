@@ -1,5 +1,5 @@
 import type { Account, Category, CategoryKind, Entry, EntryKind, Friend, Trip } from '../types';
-import { exactRate, friendDeltas, localDay, onTimezoneChange, round2, sharesTotal } from './calculations';
+import { exactRate, friendDeltas, localDay, onTimezoneChange, previousDay, round2, sharesTotal } from './calculations';
 import { formatCurrency } from './formatters';
 
 export const KIND_LABEL: Record<EntryKind, string> = {
@@ -106,10 +106,9 @@ onTimezoneChange(() => {
 });
 
 export const dayLabel = (day: string): string => {
-  const now = Date.now();
-  const today = localDay(new Date(now).toISOString());
+  const today = localDay(new Date().toISOString());
   if (day === today) return 'Today';
-  if (day === localDay(new Date(now - 864e5).toISOString())) return 'Yesterday';
+  if (day === previousDay(today)) return 'Yesterday';
   let label = dayLabelCache.get(day);
   if (label === undefined) {
     const d = new Date(`${day}T12:00:00`);

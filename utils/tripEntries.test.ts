@@ -9,9 +9,10 @@ const dinner: Entry = {
   id: 'e1', kind: 'expense', title: 'Dinner', occurredAt: '2026-12-20T12:00:00Z', amount: 300, currency: 'HKD', fxRate: 1,
   tripId: 't1', shares: [{ friendId: 'f1', amount: 200 }],
 };
+const ticket: Entry = { ...dinner, id: 'e2', title: 'Ticket for Bob', amount: 90, shares: [{ friendId: 'f1', amount: 90 }] };
 vi.mock('../context/AppContext', () => ({
   useAppContext: () => ({
-    trips: [{ id: 't1', name: 'Tokyo', defaultCurrency: 'JPY', archived: false }], entries: [dinner],
+    trips: [{ id: 't1', name: 'Tokyo', defaultCurrency: 'JPY', archived: false }], entries: [dinner, ticket],
     friends: [], accounts: [], categories: [], activeTripId: null, loading: false, error: null,
   }),
 }));
@@ -22,4 +23,7 @@ it('Trips lists my share of a split expense, not the full bill', () => {
   expect(html).toContain('-HK$100.00');
   expect(html).toContain('total HK$300.00');
   expect(html).not.toContain('-HK$300.00');
+  // Costs me nothing: shown as what friends owe, not as my spending.
+  expect(html).toContain('all owed by friends');
+  expect(html).not.toContain('-HK$90.00');
 });

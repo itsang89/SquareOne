@@ -439,7 +439,7 @@ export const Trips: React.FC = () => {
                                 Pre-trip
                               </span>
                             )}
-                            {dayStr}{v.sub ? ` · ${v.sub}` : ''}
+                            {dayStr}{v.sub ? ` · ${v.sub}` : ''}{v.sign ? '' : ' · all owed by friends'}
                           </span>
                         </div>
                         <div className="text-right shrink-0">

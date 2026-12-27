@@ -16,6 +16,7 @@ import { latestFx } from '../utils/entryUi';
 import { formatPeriod, parsePeriod } from '../utils/chartParams';
 import { directionalSlide, EASE_OUT_EXPO, springs } from '../utils/animations';
 import { useAnimations } from '../hooks/useAnimations';
+import { useToday } from '../hooks/useToday';
 import type { SpendScope } from '../types';
 
 type Tab = 'expense' | 'income' | 'trend' | 'networth';
@@ -28,6 +29,7 @@ export const Charts: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const [periodDir, setPeriodDir] = useState(1);
   const { getVariants, getTransition, prefersReducedMotion } = useAnimations();
+  const todayKey = useToday();
   const today = new Date();
   const tab: Tab = TABS.find(([k]) => k === params.get('tab'))?.[0] ?? 'expense';
   const { year, month } = parsePeriod(params.get('p'), today); // month null = whole year
@@ -63,10 +65,11 @@ export const Charts: React.FC = () => {
   }, [tab, scopedEntries, entries, range]);
 
   const trendData = useMemo(() => {
+    void todayKey;
     if (tab !== 'trend') return null;
     const series = month === null ? monthlySeries(scopedEntries, year) : dailySeries(scopedEntries, year, month);
     return { series, elapsed: elapsedDays(range) };
-  }, [tab, scopedEntries, year, month, range]);
+  }, [tab, scopedEntries, year, month, range, todayKey]);
 
   const fx = useMemo(() => (tab === 'networth' ? latestFx(entries, accounts) : undefined), [tab, entries, accounts]);
 

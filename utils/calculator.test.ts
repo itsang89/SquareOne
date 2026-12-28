@@ -92,4 +92,9 @@ describe('calculateExpression', () => {
   it('handles the displayed symbols, operator precedence and fractional divisors', () => {
     expect(calculateExpression('1 + 2 × 3 − 2 ÷ .5')).toEqual({ status: 'valid', value: 3 });
   });
+
+  it.each([['10.03÷2', 5.02], ['17.15×1.1', 18.87], ['8.7×1.15', 10.01], ['2−10.03÷2', -3.02]])(
+    'rounds half a cent away from zero in %s, like the rest of the app', (input, value) => {
+      expect(calculateExpression(input)).toEqual({ status: 'valid', value });
+    });
 });

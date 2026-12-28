@@ -1,3 +1,5 @@
+import { round2 } from './calculations';
+
 const sanitize = (expr: string) => expr.replaceAll('÷', '/').replaceAll('×', '*').replaceAll('−', '-').replace(/[^-0-9+*/.]/g, '');
 
 export type ExpressionResult =
@@ -40,7 +42,7 @@ export function calculateExpression(expr: string): ExpressionResult {
     }
   }
 
-  const value = Math.round((sum + sign * term) * 100) / 100;
+  const value = round2(sum + sign * term);
   return Number.isFinite(value) ? { status: 'valid', value } : invalid;
 }
 

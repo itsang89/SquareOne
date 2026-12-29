@@ -18,3 +18,10 @@ export function applyTheme(theme: Theme): void {
   }
   localStorage.setItem(STORAGE_KEY, theme);
 }
+
+/** Apply the saved theme at startup, and keep System in step when the device switches light/dark. */
+export function initTheme(): void {
+  const sync = () => applyTheme(getStoredTheme());
+  sync();
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', sync);
+}

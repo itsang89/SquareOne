@@ -2,9 +2,9 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './styles/globals.css';
-import { applyTheme, getStoredTheme } from './utils/theme';
+import { initTheme } from './utils/theme';
 
-applyTheme(getStoredTheme());
+initTheme();
 
 // Offline app shell (production only; dev uses Vite's live server). The entry chunk's hashed path versions it per deploy.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

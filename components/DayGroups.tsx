@@ -1,38 +1,23 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useSyncExternalStore } from 'react';
 import { motion } from 'framer-motion';
 import type { Entry } from '../types';
 import { EntryRow } from './EntryRow';
-import { getTimezoneRevision, localDay, myExpense, incomeAmount, onTimezoneChange, refreshTimezoneCaches } from '../utils/calculations';
+import { getTimezoneRevision, localDay, myExpense, incomeAmount, onTimezoneChange } from '../utils/calculations';
 import { dayLabel, type Lookups } from '../utils/entryUi';
 import { formatCurrency } from '../utils/formatters';
 import { EASE_OUT_EXPO } from '../utils/animations';
+import { useToday } from '../hooks/useToday';
 import { useAnimations } from '../hooks/useAnimations';
 
 /** Entries (newest first) grouped under day headers with that day's spent / income. Used by Ledger and Home. */
 export const DayGroups: React.FC<{ entries: Entry[]; lookups: Lookups }> = React.memo(({ entries, lookups }) => {
   const { prefersReducedMotion } = useAnimations();
-  // Refresh relative headers ("Today" / "Yesterday") and timezone caches across midnight or travel on resume.
-  const [dayEpoch, setDayEpoch] = useState(() => `${localDay(new Date().toISOString())}|${getTimezoneRevision()}`);
-  useEffect(() => {
-    const syncDay = () => {
-      refreshTimezoneCaches();
-      setDayEpoch(`${localDay(new Date().toISOString())}|${getTimezoneRevision()}`);
-    };
-    const onVis = () => { if (document.visibilityState === 'visible') syncDay(); };
-    const unsubTz = onTimezoneChange(() => {
-      setDayEpoch(`${localDay(new Date().toISOString())}|${getTimezoneRevision()}`);
-    });
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('focus', syncDay);
-    return () => {
-      unsubTz();
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('focus', syncDay);
-    };
-  }, []);
+  const today = useToday();
+  const tzRev = useSyncExternalStore(onTimezoneChange, getTimezoneRevision, getTimezoneRevision);
 
   const days = useMemo(() => {
-    void dayEpoch;
+    void today;
+    void tzRev;
     const groups: { day: string; label: string; spent: number; earned: number; items: Entry[] }[] = [];
     for (const e of entries) {
       const day = localDay(e.occurredAt);
@@ -46,7 +31,7 @@ export const DayGroups: React.FC<{ entries: Entry[]; lookups: Lookups }> = React
       last.earned += incomeAmount(e);
     }
     return groups;
-  }, [entries, dayEpoch]);
+  }, [entries, today, tzRev]);
 
   return (
     <>

@@ -110,8 +110,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       clearTimeout(timeoutId!);
       if (requestId !== profileRequestIdRef.current) return null;
-      // Timeout or thrown network error — ignore late query resolution from this attempt.
-      void Promise.resolve(queryPromise).catch(() => {});
+      // Promise.race already handles late rejection. Awaiting the builder again repeats the request.
       console.warn('Profile query timeout, using fallback');
       return fallbackProfile();
     }

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -9,7 +9,7 @@ import { CategoryBreakdown } from '../components/Charts/CategoryBreakdown';
 import { TrendChart } from '../components/Charts/TrendChart';
 import { NetWorthChart, type NWPoint } from '../components/Charts/NetWorthChart';
 import {
-  dailySeries, elapsedDays, monthlySeries, monthRange, netWorthSeries, totalsByCategory, yearRange,
+  dailySeries, elapsedDays, getTimezoneRevision, monthlySeries, monthRange, netWorthSeries, onTimezoneChange, totalsByCategory, yearRange,
 } from '../utils/calculations';
 import { filterByScope } from '../utils/trips';
 import { latestFx } from '../utils/entryUi';
@@ -48,7 +48,11 @@ export const Charts: React.FC = () => {
   const setScope = (next: SpendScope) => setParam('trip', next === 'all' ? null : next);
   const scopedEntries = useMemo(() => filterByScope(entries, scope), [entries, scope]);
 
-  const range = useMemo(() => (month === null ? yearRange(year) : monthRange(year, month)), [year, month]);
+  const tzRev = useSyncExternalStore(onTimezoneChange, getTimezoneRevision, getTimezoneRevision);
+  const range = useMemo(() => {
+    void tzRev; // Local midnight can move even when the calendar date stays the same.
+    return month === null ? yearRange(year) : monthRange(year, month);
+  }, [year, month, tzRev]);
   const isCurrent = year === today.getFullYear() && (month === null || month === today.getMonth());
   const step = (dir: -1 | 1) => {
     setPeriodDir(dir);
@@ -74,6 +78,7 @@ export const Charts: React.FC = () => {
   const fx = useMemo(() => (tab === 'networth' ? latestFx(entries, accounts) : undefined), [tab, entries, accounts]);
 
   const netWorthData = useMemo<{ points: NWPoint[]; ended: boolean }>(() => {
+    void todayKey;
     if (tab !== 'networth') return { points: [], ended: false };
     const now = new Date();
     const ends: { at: Date; label: string }[] = [];
@@ -87,7 +92,7 @@ export const Charts: React.FC = () => {
       points: nw.map((p, i) => ({ label: i === 0 ? '' : pts[i - 1].label, value: p.value })),
       ended: range.to.getTime() <= now.getTime(),
     };
-  }, [tab, accounts, entries, year, month, range, fx]);
+  }, [tab, accounts, entries, year, month, range, fx, todayKey]);
 
   const title = month === null ? String(year) : `${MONTHS[month]} ${year}`;
   const arrow = 'w-11 h-11 bg-white dark:bg-zinc-900 border-2 border-black shadow-neo-sm neo-press-sm flex items-center justify-center disabled:opacity-30 disabled:shadow-none text-black dark:text-zinc-100';

@@ -9,6 +9,9 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+/** Open dialogs, oldest first. Only the last (top) one handles keys, e.g. search opened over a form. */
+const openTraps: symbol[] = [];
+
 export interface UseFocusTrapOptions {
   /** When to focus the first focusable element on open.
    *  'immediate' (default) focuses inside the same effect tick — matches behavior
@@ -24,7 +27,7 @@ export interface UseFocusTrapOptions {
  * Trap keyboard focus inside `dialogRef` while `open` is true.
  * - Focuses the first text field (else first focusable) on open (per `initialFocusDelay`).
  * - Wraps Tab / Shift+Tab around the first/last focusables.
- * - Closes on Escape.
+ * - Closes on Escape (only the top dialog when several are open).
  * - Restores focus to whatever had it before opening on close.
  */
 export function useFocusTrap(
@@ -54,7 +57,10 @@ export function useFocusTrap(
       }
     }
 
+    const trap = Symbol();
+    openTraps.push(trap);
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (openTraps[openTraps.length - 1] !== trap) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onCloseRef.current();
@@ -80,6 +86,7 @@ export function useFocusTrap(
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      openTraps.splice(openTraps.indexOf(trap), 1);
       previousFocusRef.current?.focus();
     };
   }, [open, dialogRef, initialFocusDelay]);

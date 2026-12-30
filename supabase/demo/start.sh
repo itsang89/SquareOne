@@ -23,7 +23,7 @@ cp "$repo/supabase/functions/agent-transactions/index.js" "$workdir/supabase/fun
 cp "$repo/supabase/migrations/"*.sql "$workdir/supabase/migrations/"
 cp "$repo/supabase/demo/base.sql" "$workdir/supabase/migrations/20250325110000_demo_base.sql"
 cat > "$workdir/supabase/seed.sql" <<'SQL'
-grant select, insert, update, delete on public.custom_types to authenticated;
+grant select on public.custom_types to authenticated;
 alter publication supabase_realtime add table public.custom_types;
 SQL
 

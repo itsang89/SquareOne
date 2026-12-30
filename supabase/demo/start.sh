@@ -28,7 +28,7 @@ alter publication supabase_realtime add table public.custom_types;
 SQL
 
 printf 'Starting isolated Supabase in %s\n' "$workdir"
-if ! supabase start --workdir "$workdir" > "$workdir/start.log" 2>&1; then
+if ! supabase start --workdir "$workdir" -x studio,storage-api,imgproxy,logflare,vector,postgres-meta,mailpit,supavisor > "$workdir/start.log" 2>&1; then
   printf 'Supabase failed to start. See %s/start.log\n' "$workdir" >&2
   exit 1
 fi

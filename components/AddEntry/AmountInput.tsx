@@ -85,6 +85,8 @@ export const AmountInput: React.FC<AmountInputProps> = ({
           handleNumpadRef.current('back');
           e.preventDefault();
         } else if (e.key === 'Enter' || e.key === '=') {
+          // Enter on a focused category, account or Save presses it. On the amount or a keypad key it means Done.
+          if (e.key === 'Enter' && target.closest?.('button, a') && !target.closest('[data-keypad]')) return;
           handleNumpadRef.current('=');
           e.preventDefault();
         } else if (['+', '-', '*', '/'].includes(e.key)) {
@@ -147,6 +149,7 @@ export const AmountInput: React.FC<AmountInputProps> = ({
         )}
         <button
           type="button"
+          data-keypad
           onClick={onToggleNumpad}
           aria-label={showNumpad ? 'Hide keypad' : 'Show keypad'}
           className={`w-full flex flex-col items-center justify-center hover:bg-neo-yellow/10 dark:hover:bg-zinc-800/40 transition-colors ${currencies && currencies.length > 1 ? 'pt-1.5 pb-4' : 'py-4'}`}
@@ -180,7 +183,7 @@ export const AmountInput: React.FC<AmountInputProps> = ({
             exit="hidden"
             className="overflow-hidden"
           >
-            <div className="grid grid-cols-4 gap-2 pt-0.5 pb-1 pr-1">
+            <div data-keypad className="grid grid-cols-4 gap-2 pt-0.5 pb-1 pr-1">
               {keys.map(({ k, label, op, aria }) => (
                 <button
                   key={k}

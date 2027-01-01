@@ -23,11 +23,9 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
       },
       setItem: (key: string, value: string) => {
         const rememberMe = localStorage.getItem('squareone_remember_me') !== 'false';
-        if (rememberMe) {
-          localStorage.setItem(key, value);
-        } else {
-          sessionStorage.setItem(key, value);
-        }
+        const [keep, drop] = rememberMe ? [localStorage, sessionStorage] : [sessionStorage, localStorage];
+        keep.setItem(key, value);
+        drop.removeItem(key); // an older account's session left there could win over this one
       },
       removeItem: (key: string) => {
         localStorage.removeItem(key);

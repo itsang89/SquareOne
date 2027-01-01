@@ -40,6 +40,22 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   }
 });
 
+/**
+ * Google/Apple sign-in and email links return to `/#/dashboard#access_token=…`. supabase-js only reads tokens from a
+ * hash with no route in front, so take them out of the URL and sign in here, before the router reads the hash.
+ */
+if (typeof window !== 'undefined') {
+  const [, route, callback] = /^(#\/[^#]*)#(.+)$/.exec(window.location.hash) ?? [];
+  const tokens = new URLSearchParams(callback);
+  const access_token = tokens.get('access_token');
+  const refresh_token = tokens.get('refresh_token');
+  if (access_token && refresh_token) {
+    window.history.replaceState(window.history.state, '', route);
+    void supabase.auth.setSession({ access_token, refresh_token }).then(({ error }) => {
+      if (error) console.error('Sign-in from link failed:', error.message);
+    });
+  }
+}
 
 /** supabase-js default key for the saved session. */
 const SESSION_KEY = `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`;

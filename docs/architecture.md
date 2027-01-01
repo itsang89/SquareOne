@@ -17,11 +17,11 @@ SquareOne is a React SPA. The browser uses Supabase Auth and reads and writes ow
 | `/profile`, `/profile/import`, `/profile/agent-access` | Profile and data controls, Money+ import, and agent access. |
 | `/settings/categories`, `/settings/subscriptions` | Category and subscription management. |
 
-The app protects ledger and settings routes with a session check. `authRedirectTo` builds hash URLs for OAuth and email confirmation, including the return to agent approval when needed.
+The app protects ledger and settings routes with a session check.
 
 ## State and data flow
 
-- `AuthContext` manages the Supabase session and profile. Sign-in supports email/password, Google, and Apple. The app opens from the saved session without waiting for a token refresh; only a refresh the server refuses signs the user out.
+- `AuthContext` manages the Supabase session and profile. Sign-in is email and password only; there is no sign-up screen. The app opens from the saved session without waiting for a token refresh; only a refresh the server refuses signs the user out.
 - `AppContext` pages through friends, accounts, categories, entries with nested shares, and subscriptions. After a successful write it reloads data. On a partial read failure it keeps existing data for the failed query and exposes an error.
 - Each of the six live tables has a `<table>-changes` Realtime channel filtered by `user_id`. All six feed the same 400 ms debounced reload. Channels are removed on session change or unmount. Realtime does not replay changes missed while the device slept, so the app also syncs and reloads when it becomes visible or reconnects.
 - `utils/calculations.ts` computes balances and reports from entries. `utils/entryUi.ts` builds display data for entry rows and search results.

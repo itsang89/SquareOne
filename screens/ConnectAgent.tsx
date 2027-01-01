@@ -110,6 +110,6 @@ export function ConnectAgent() {
       <Link to="/profile/agent-access" className="font-bold underline">Go to Agent Access</Link>
     </NeoCard></main>;
   }
-  if (!user) return <Login approvalPath={`/connect-agent?${params.toString()}`} />;
+  if (!user) return <Login />;
   return <ReviewRequest key={`${user.id}:${kind}:${code}`} code={code} kind={kind} />;
 }

@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
-import { Mail, Apple, Lock, Eye, EyeOff, UserCircle } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff } from 'lucide-react';
 import { NeoButton } from '../components/NeoButton';
 import { NeoInput } from '../components/NeoInput';
 import { NeoCard } from '../components/NeoCard';
@@ -11,33 +10,16 @@ import { isValidEmail } from '../utils/validation';
 import { springs, staggerContainer, staggerItem } from '../utils/animations';
 import { useAnimations } from '../hooks/useAnimations';
 
-export const Login: React.FC<{ approvalPath?: string }> = ({ approvalPath }) => {
-  const navigate = useNavigate();
-  const { 
-    signInWithPassword, 
-    signUp, 
-    signInWithGoogle, 
-    signInWithApple, 
-    user, 
-    isProcessing 
-  } = useAuth();
-  const { success, error: showError } = useToast();
+export const Login: React.FC = () => {
+  const { signInWithPassword, isProcessing } = useAuth();
+  const { error: showError } = useToast();
   const { getVariants, getTransition } = useAnimations();
   
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [isSignUp, setIsSignUp] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [emailError, setEmailError] = useState('');
-
-  // Redirect if already logged in
-  useEffect(() => {
-    if (user && !approvalPath) {
-      navigate('/dashboard');
-    }
-  }, [user, navigate, approvalPath]);
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,34 +33,9 @@ export const Login: React.FC<{ approvalPath?: string }> = ({ approvalPath }) => 
     // Save remember me preference
     localStorage.setItem('squareone_remember_me', rememberMe.toString());
 
-    if (isSignUp) {
-      const { error } = await signUp(email, password, name || undefined);
-      if (error) {
-        showError('Sign up failed', error.message);
-      } else {
-        success('Account created!', 'Check your email to verify your account.');
-      }
-    } else {
-      const { error } = await signInWithPassword(email, password);
-      if (error) {
-        showError('Sign in failed', error.message);
-      }
-    }
-  };
-
-  const handleGoogleLogin = async () => {
-    localStorage.setItem('squareone_remember_me', rememberMe.toString());
-    const { error } = await signInWithGoogle(approvalPath);
+    const { error } = await signInWithPassword(email, password);
     if (error) {
-      showError('Google sign in failed', error.message);
-    }
-  };
-
-  const handleAppleLogin = async () => {
-    localStorage.setItem('squareone_remember_me', rememberMe.toString());
-    const { error } = await signInWithApple(approvalPath);
-    if (error) {
-      showError('Apple sign in failed', error.message);
+      showError('Sign in failed', error.message);
     }
   };
 
@@ -104,28 +61,7 @@ export const Login: React.FC<{ approvalPath?: string }> = ({ approvalPath }) => 
                   variants={getVariants(staggerContainer)}
                   initial="hidden"
                   animate="visible"
-                  key={isSignUp ? 'signup' : 'signin'}
                 >
-                    <AnimatePresence mode="wait">
-                      {isSignUp && (
-                        <motion.div
-                          variants={getVariants(staggerItem)}
-                          initial="hidden"
-                          animate="visible"
-                          exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-                          transition={getTransition(springs.bouncy)}
-                        >
-                          <NeoInput
-                            label="Name (Optional)"
-                            placeholder="Your name"
-                            value={name}
-                            onChange={(e) => setName(e.target.value)}
-                            disabled={isProcessing}
-                          />
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-
                     <motion.div variants={getVariants(staggerItem)}>
                       <NeoInput
                         label="Enter Email"
@@ -213,60 +149,14 @@ export const Login: React.FC<{ approvalPath?: string }> = ({ approvalPath }) => 
                       <NeoButton fullWidth type="submit" isLoading={isProcessing} className="group">
                           {!isProcessing && (
                             <>
-                              <span>{isSignUp ? 'Sign Up' : 'Sign In'}</span>
+                              <span>Sign In</span>
                               <Lock className="fill-black group-hover:scale-110 transition-transform" />
                             </>
                           )}
                       </NeoButton>
                     </motion.div>
-
-                    <motion.div 
-                      className="mt-4 text-center"
-                      variants={getVariants(staggerItem)}
-                    >
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setIsSignUp(!isSignUp);
-                                setPassword('');
-                                setEmailError('');
-                            }}
-                            className="text-xs font-bold uppercase text-gray-600 dark:text-zinc-400 hover:text-black dark:hover:text-zinc-100 hover:underline decoration-2 underline-offset-4 transition-all"
-                        >
-                            {isSignUp ? 'Already have an account? Sign in' : "Don't have an account? Sign up"}
-                        </button>
-                    </motion.div>
                 </motion.form>
-
-                <div className="flex items-center gap-4 my-6">
-                    <div className="h-[2px] bg-black dark:bg-zinc-100 flex-1 opacity-20"></div>
-                    <span className="text-xs font-black uppercase tracking-widest bg-neo-purple/20 px-2 py-1 border border-black dark:border-zinc-100 dark:text-zinc-100 transform -rotate-3">Or</span>
-                    <div className="h-[2px] bg-black dark:bg-zinc-100 flex-1 opacity-20"></div>
-                </div>
-
-                <div className="flex flex-col gap-3">
-                    <button 
-                        onClick={handleGoogleLogin}
-                        disabled={isProcessing}
-                        className="w-full h-12 bg-neo-pink text-black border-2 border-black shadow-neo-sm hover:shadow-neo active:shadow-none active:translate-x-[2px] active:translate-y-[2px] transition-all flex items-center justify-center gap-3 font-bold uppercase text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                        <UserCircle size={20} /> Google
-                    </button>
-                    <button 
-                        onClick={handleAppleLogin}
-                        disabled={isProcessing}
-                        className="w-full h-12 bg-neo-blue text-black border-2 border-black shadow-neo-sm hover:shadow-neo active:shadow-none active:translate-x-[2px] active:translate-y-[2px] transition-all flex items-center justify-center gap-3 font-bold uppercase text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                        <Apple size={20} /> Apple
-                    </button>
-                </div>
             </NeoCard>
-
-            <div className="text-center">
-                <p className="mt-6 text-[10px] text-gray-600 dark:text-zinc-400 font-medium max-w-[200px] mx-auto leading-relaxed">
-                    By entering, you agree to our Terms & Privacy Policy.
-                </p>
-            </div>
         </div>
     </div>
   );

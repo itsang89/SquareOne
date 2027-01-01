@@ -31,7 +31,7 @@ SquareOne is a **client-side React 19 / Vite SPA** backed by **Supabase** (Auth,
 
 ### Routing
 
-React Router 7 uses `HashRouter`. The signed-in landing route is `/#/dashboard`. The helper `authRedirectTo(path)` in `context/AuthContext.tsx` builds OAuth and email confirmation URLs. See [the route list](docs/architecture.md#screens-and-routes).
+React Router 7 uses `HashRouter`. The signed-in landing route is `/#/dashboard`. See [the route list](docs/architecture.md#screens-and-routes).
 
 All screen-level routes are **code-split** via `React.lazy` in `App.tsx`; Vite `manualChunks` groups vendor libraries into separate bundles.
 
@@ -42,7 +42,7 @@ Four React Context providers hold all global state:
 **`AuthContext`** (`context/AuthContext.tsx`)
 - Holds `user: User | null` and `session`.
 - Profile load uses `Promise.race` with a 5 s timeout and a `profileRequestIdRef` counter to discard stale responses from superseded requests.
-- Auth redirect URLs always use the hash form via `authRedirectTo`.
+- Email and password sign-in only. Single-user app: no sign-up or OAuth. Keep `user_id` and RLS on every table so other users stay possible later.
 
 **`AppContext`** (`context/AppContext.tsx`)
 - Holds `friends` (with computed `balance`), `accounts`, `categories`, `entries` (each with `shares`), `subscriptions`, `trips`, `loading`, `error`, `isProcessing`.
@@ -113,7 +113,6 @@ For agent access tests, use the isolated demo in [docs/agent.md](docs/agent.md) 
 
 - All CRUD context methods are `async` and return `{ success: boolean; error?: Error }` — never throw from the UI layer.
 - New Supabase queries must always filter by `user_id` (RLS enforces this server-side too, but do it client-side for clarity).
-- Supabase Auth redirect URLs must always use `authRedirectTo(path)` — never construct them ad-hoc.
 - Tests go in `utils/*.test.ts` only (Vitest is configured to include only that path).
 - `@/` is aliased to the repo root (`vite.config.ts`).
 - Supabase auth session storage is custom (`utils/supabase.ts`): tokens go to `localStorage` by default, or `sessionStorage` when `localStorage['squareone_remember_me'] === 'false'`. Toggling that key flips persistence without code changes.

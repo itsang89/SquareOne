@@ -5,10 +5,6 @@ import { clearCaches, loadCachedProfile, saveCachedProfile } from '../utils/offl
 import { DEMO_USER, IS_DEMO_MODE } from '../utils/demoSeed';
 import { User } from '../types';
 
-// Build the hash-based redirect URL so Supabase lands inside the HashRouter SPA.
-// e.g. https://myapp.com/#/dashboard instead of https://myapp.com/dashboard
-const authRedirectTo = (path: string) => `${window.location.origin}/#${path}`;
-
 const createFallbackProfile = (supabaseUser: SupabaseUser): User => ({
   id: supabaseUser.id,
   name: supabaseUser.user_metadata?.name || supabaseUser.email?.split('@')[0] || 'User',
@@ -38,9 +34,6 @@ interface AuthContextType {
   loading: boolean;
   isProcessing: boolean;
   signInWithPassword: (email: string, password: string) => Promise<{ error: AuthError | Error | null }>;
-  signUp: (email: string, password: string, name?: string) => Promise<{ error: AuthError | Error | null }>;
-  signInWithGoogle: (returnPath?: string) => Promise<{ error: AuthError | Error | null }>;
-  signInWithApple: (returnPath?: string) => Promise<{ error: AuthError | Error | null }>;
   signOut: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -223,55 +216,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [applyProfile]);
 
-  const signUp = useCallback(async (email: string, password: string, name?: string) => {
-    setIsProcessing(true);
-    try {
-      const { error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            name: name || email.split('@')[0],
-          },
-          emailRedirectTo: authRedirectTo('/dashboard'),
-        },
-      });
-      return { error };
-    } finally {
-      setIsProcessing(false);
-    }
-  }, []);
-
-  const signInWithGoogle = useCallback(async (returnPath = '/dashboard') => {
-    setIsProcessing(true);
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: authRedirectTo(returnPath),
-        },
-      });
-      return { error };
-    } finally {
-      setIsProcessing(false);
-    }
-  }, []);
-
-  const signInWithApple = useCallback(async (returnPath = '/dashboard') => {
-    setIsProcessing(true);
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'apple',
-        options: {
-          redirectTo: authRedirectTo(returnPath),
-        },
-      });
-      return { error };
-    } finally {
-      setIsProcessing(false);
-    }
-  }, []);
-
   const refreshUser = useCallback(async () => {
     if (!session?.user) return;
     const expectedId = session.user.id;
@@ -300,12 +244,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     loading,
     isProcessing,
     signInWithPassword,
-    signUp,
-    signInWithGoogle,
-    signInWithApple,
     signOut,
     refreshUser,
-  }), [user, session, loading, isProcessing, signInWithPassword, signUp, signInWithGoogle, signInWithApple, signOut, refreshUser]);
+  }), [user, session, loading, isProcessing, signInWithPassword, signOut, refreshUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

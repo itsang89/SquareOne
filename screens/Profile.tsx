@@ -17,6 +17,7 @@ import { springs, fadeIn, staggerContainer, staggerItem, bounceIn, moonRotate, s
 import { useAnimations } from '../hooks/useAnimations';
 import { toCsv } from '../utils/csv';
 import { IS_DEMO_MODE } from '../utils/demoSeed';
+import { errorMessage } from '../utils/formatters';
 import { applyTheme, getStoredTheme, Theme } from '../utils/theme';
 
 export const Profile: React.FC = () => {
@@ -126,8 +127,7 @@ export const Profile: React.FC = () => {
       success('Profile updated');
       setShowEditProfile(false);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      showError('Update failed', message);
+      showError('Update failed', errorMessage(error));
     } finally {
       setIsUpdating(false);
     }
@@ -148,8 +148,7 @@ export const Profile: React.FC = () => {
       setShowClearConfirm(false);
       setClearText('');
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      showError('Failed to clear data', message);
+      showError('Failed to clear data', errorMessage(error));
     } finally {
       setIsUpdating(false);
     }

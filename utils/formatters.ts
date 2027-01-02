@@ -41,3 +41,9 @@ export function formatDate(date: string | Date, variant: 'short' | 'long' | 'rel
 
   return longDateFmt.format(d);
 }
+
+/** Text to show for a caught error. Supabase returns plain `{ message }` objects, not Error instances. */
+export function errorMessage(err: unknown): string {
+  if (typeof err === 'string' && err) return err;
+  return (err as { message?: string } | null)?.message || 'Something went wrong.';
+}
